@@ -1,7 +1,16 @@
 import { ITEM_ORDER, ItemId, LORE_ITEMS } from '../data/items';
 import { AssetManager } from '../engine/AssetManager';
 
-export type HeroAnimState = 'idle' | 'walk' | 'attack' | 'cannon' | 'rage';
+export type HeroAnimState = 'idle' | 'walk' | 'attack' | 'cannon' | 'rage' | 'roll';
+
+export interface RollAfterimage {
+  x: number;
+  y: number;
+  hop: number;
+  flipX: boolean;
+  alpha: number;
+  frame: number;
+}
 
 export interface PlayerSaveData {
   gold: number;
@@ -55,6 +64,15 @@ export class Player {
   attackCooldown = 0;
   cannonCooldown = 0;
   crossbowCooldown = 0;
+
+  // Dodge Roll (Spacebar)
+  rollTimer = 0;
+  readonly rollDuration = 0.36;
+  rollCooldown = 0;
+  rollDirX = 1;
+  rollDirY = 0;
+  rollAfterimages: RollAfterimage[] = [];
+  private afterimageAcc = 0;
 
   private regenAcc = 0;
   private moveSpeedBase = 235;
@@ -149,8 +167,57 @@ export class Player {
     return true;
   }
 
+  getRollCooldownMax(): number {
+    const cloakBonus = this.getItemLevel('black_cloak') * 0.1;
+    return Math.max(0.45, 0.82 - cloakBonus);
+  }
+
+  isRolling(): boolean {
+    return this.rollTimer > 0;
+  }
+
+  isInvulnerable(): boolean {
+    return this.rollTimer > 0.06;
+  }
+
+  startRoll(dirX: number, dirY: number): boolean {
+    if (this.rollTimer > 0 || this.rollCooldown > 0) return false;
+    let dx = dirX;
+    let dy = dirY;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.05) {
+      dx = this.facingLeft ? -1 : 1;
+      dy = 0;
+    } else {
+      dx /= len;
+      dy /= len;
+    }
+    this.rollDirX = dx;
+    this.rollDirY = dy;
+    if (Math.abs(dx) > 0.05) {
+      this.facingLeft = dx < 0;
+    }
+    this.rollTimer = this.rollDuration;
+    this.rollCooldown = this.getRollCooldownMax();
+    this.animState = 'roll';
+    this.animTimer = 0;
+    this.actionLockTimer = this.rollDuration;
+    this.afterimageAcc = 0;
+    return true;
+  }
+
+  private getRollFrame(progress: number): number {
+    // 100% grounded roll pacing (zero vertical jump — glued to the ground plane):
+    // 0: Low shoulder dive (0..20%), 1: Compact grounded somersault ball (20..62%),
+    // 2: Low knee/hand push-off slide (62..84%), 3: Grounded combat stance recovery (84..100%)
+    if (progress < 0.2) return 0;
+    if (progress < 0.62) return 1;
+    if (progress < 0.84) return 2;
+    return 3;
+  }
+
   startAttack(angle: number): boolean {
-    if (this.attackCooldown > 0) return false;
+    if (this.attackCooldown > 0 || this.rollTimer > 0) return false;
     this.aimAngle = angle;
     this.facingLeft = Math.cos(angle) < -0.05;
     this.animState = 'attack';
@@ -162,7 +229,7 @@ export class Player {
   }
 
   startCannon(angle: number): boolean {
-    if (this.cannonCooldown > 0) return false;
+    if (this.cannonCooldown > 0 || this.rollTimer > 0) return false;
     this.aimAngle = angle;
     this.facingLeft = Math.cos(angle) < -0.05;
     this.animState = 'cannon';
@@ -183,7 +250,14 @@ export class Player {
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     if (this.cannonCooldown > 0) this.cannonCooldown = Math.max(0, this.cannonCooldown - dt);
     if (this.crossbowCooldown > 0) this.crossbowCooldown = Math.max(0, this.crossbowCooldown - dt);
+    if (this.rollCooldown > 0) this.rollCooldown = Math.max(0, this.rollCooldown - dt);
     if (this.actionLockTimer > 0) this.actionLockTimer = Math.max(0, this.actionLockTimer - dt);
+
+    // Decay roll cloak afterimages
+    for (const img of this.rollAfterimages) {
+      img.alpha -= dt * 3.4;
+    }
+    this.rollAfterimages = this.rollAfterimages.filter((i) => i.alpha > 0.02);
 
     if (this.rageActiveTimer > 0) {
       this.rageActiveTimer = Math.max(0, this.rageActiveTimer - dt);
@@ -204,28 +278,61 @@ export class Player {
       }
     }
 
-    // Movement (isometric 2.5D vertical movement slightly compressed ~0.78 for natural perspective)
-    this.isMoving = Math.hypot(moveX, moveY) > 0.05;
-    if (this.isMoving) {
-      const slowDuringAction = this.actionLockTimer > 0 ? 0.45 : 1.0;
-      const spd = this.getMoveSpeed() * slowDuringAction;
-      const resolved = resolvePos(this.x + moveX * spd * dt, this.y + moveY * spd * 0.78 * dt, this.radius);
+    // Active Dodge Roll movement (smooth ease-out burst with collision)
+    if (this.rollTimer > 0) {
+      const prevRoll = this.rollTimer;
+      this.rollTimer = Math.max(0, this.rollTimer - dt);
+      const progress = 1 - this.rollTimer / this.rollDuration;
+      const burstFactor = Math.sin((1 - progress) * Math.PI * 0.5) * 1.15 + 0.35;
+      const rollSpeed = this.getMoveSpeed() * 1.85 * burstFactor;
+
+      const resolved = resolvePos(
+        this.x + this.rollDirX * rollSpeed * dt,
+        this.y + this.rollDirY * rollSpeed * 0.78 * dt,
+        this.radius
+      );
       this.x = resolved.x;
       this.y = resolved.y;
+      this.animState = 'roll';
 
-      if (this.actionLockTimer <= 0 && Math.abs(moveX) > 0.08) {
-        this.facingLeft = moveX < 0;
+      // Spawn dark cloak afterimage silhouettes grounded on the floor
+      this.afterimageAcc += dt;
+      if (this.afterimageAcc >= 0.055 && prevRoll > 0.04) {
+        this.afterimageAcc = 0;
+        const frame = this.getRollFrame(progress);
+        this.rollAfterimages.push({
+          x: this.x,
+          y: this.y,
+          hop: 0,
+          flipX: this.facingLeft,
+          alpha: 0.42,
+          frame,
+        });
       }
-    }
+    } else {
+      // Normal movement (isometric 2.5D vertical movement slightly compressed ~0.78 for natural perspective)
+      this.isMoving = Math.hypot(moveX, moveY) > 0.05;
+      if (this.isMoving) {
+        const slowDuringAction = this.actionLockTimer > 0 ? 0.45 : 1.0;
+        const spd = this.getMoveSpeed() * slowDuringAction;
+        const resolved = resolvePos(this.x + moveX * spd * dt, this.y + moveY * spd * 0.78 * dt, this.radius);
+        this.x = resolved.x;
+        this.y = resolved.y;
 
-    // State transitions
-    if (this.actionLockTimer <= 0) {
-      if (this.rageActiveTimer > 0 && !this.isMoving) {
-        this.animState = 'rage';
-      } else if (this.isMoving) {
-        this.animState = 'walk';
-      } else {
-        this.animState = 'idle';
+        if (this.actionLockTimer <= 0 && Math.abs(moveX) > 0.08) {
+          this.facingLeft = moveX < 0;
+        }
+      }
+
+      // State transitions
+      if (this.actionLockTimer <= 0) {
+        if (this.rageActiveTimer > 0 && !this.isMoving) {
+          this.animState = 'rage';
+        } else if (this.isMoving) {
+          this.animState = 'walk';
+        } else {
+          this.animState = 'idle';
+        }
       }
     }
   }
@@ -247,6 +354,38 @@ export class Player {
         alpha: 0.7,
       });
       ctx.restore();
+    }
+
+    // Render dark cloak shadow afterimages during/right after dodge roll
+    if (this.rollAfterimages.length > 0) {
+      for (const ghost of this.rollAfterimages) {
+        assets.drawBottomCenter(ctx, 'hero_roll', ghost.x, ghost.y - ghost.hop, {
+          frame: ghost.frame,
+          scale: 0.72,
+          flipX: ghost.flipX,
+          alpha: ghost.alpha,
+          tint: '#120c14',
+          whiteFlash: 0.65,
+        });
+      }
+    }
+
+    // Dedicated 4-frame GROUNDED Dodge Roll animation (zero hop — always touching the floor!)
+    if (this.animState === 'roll' && this.rollTimer > 0) {
+      const progress = 1 - this.rollTimer / this.rollDuration;
+      const frame = this.getRollFrame(progress);
+      // Slight ground-hugging squash during the compact ball frame for extra weight
+      const scaleX = frame === 1 ? 0.76 : 0.72;
+      const scaleY = frame === 1 ? 0.68 : 0.72;
+      assets.drawBottomCenter(ctx, 'hero_roll', this.x, this.y + 4, {
+        frame,
+        scaleX,
+        scaleY,
+        flipX: this.facingLeft,
+        tint: this.rageActiveTimer > 0 ? '#cc1822' : undefined,
+        whiteFlash: this.rageActiveTimer > 0 ? 0.18 : 0,
+      });
+      return;
     }
 
     let key = 'hero_idle';

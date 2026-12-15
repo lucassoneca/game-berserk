@@ -9,6 +9,7 @@ import { WorldInteractables } from '../world/Interactables';
 export interface HudCallbacks {
   onOpenWorldMap: () => void;
   onToggleMute: () => boolean;
+  onTriggerRoll: () => void;
   onTriggerSlash: () => void;
   onTriggerCannon: () => void;
   onTriggerCrossbow: () => void;
@@ -62,8 +63,9 @@ export class HudManager {
 
     const buttons: Array<[string, string, () => void]> = [
       ['E', 'Interagir', () => this.callbacks.onTriggerInteract()],
+      ['Espaço', 'Rolar', () => this.callbacks.onTriggerRoll()],
       ['J / Click', 'Corte', () => this.callbacks.onTriggerSlash()],
-      ['Espaço', 'Canhão', () => this.callbacks.onTriggerCannon()],
+      ['C / Dir', 'Canhão', () => this.callbacks.onTriggerCannon()],
       ['K', 'Besta', () => this.callbacks.onTriggerCrossbow()],
       ['Q', 'Fúria', () => this.callbacks.onTriggerRage()],
     ];

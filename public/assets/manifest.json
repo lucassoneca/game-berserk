@@ -263,6 +263,14 @@
     "width": 109,
     "height": 128
   },
+  "hero_roll": {
+    "src": "assets/hero/hero_roll.png",
+    "frames": 4,
+    "frameWidth": 200,
+    "frameHeight": 185,
+    "width": 800,
+    "height": 185
+  },
   "icon_espada_ferro": {
     "src": "assets/icons/espada_ferro.png",
     "width": 90,

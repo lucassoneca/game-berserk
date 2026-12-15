@@ -44,7 +44,7 @@ export const LORE_ITEMS: Record<ItemId, LoreItemDef> = {
     iconByLevel: ['icon_braco_canhao', 'icon_canhao_duplo', 'icon_canhao_fogo_negro'],
     lore: 'Prótese de ferro criada por Rickert, com um canhão oculto embutido no punho e um cabo magnético de disparo.',
     functionText:
-      'Dispara uma bala de canhão explosiva com dano massivo em área (Espaço / Clique Direito). Upgrades evoluem para Canhão Duplo e Canhão de Fogo Negro, reduzindo o cooldown.',
+      'Dispara uma bala de canhão explosiva com dano massivo em área (Tecla C / Clique Direito). Upgrades evoluem para Canhão Duplo e Canhão de Fogo Negro, reduzindo o cooldown.',
     provider: 'rickert',
     starterLevel: 1,
   },

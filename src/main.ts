@@ -100,6 +100,7 @@ class BerserkSafeZoneGame {
         this.audio.unlock();
         return this.audio.toggleMute();
       },
+      onTriggerRoll: () => this.performDodgeRoll(),
       onTriggerSlash: () => this.performSwordSlash(),
       onTriggerCannon: () => this.performCannonShot(),
       onTriggerCrossbow: () => this.performCrossbowShot(),
@@ -162,6 +163,23 @@ class BerserkSafeZoneGame {
       return Math.atan2(worldPtr.y - this.player.y, worldPtr.x - this.player.x);
     }
     return this.player.facingLeft ? Math.PI : 0;
+  }
+
+  private performDodgeRoll(): void {
+    this.audio.unlock();
+    const move = this.input.getMoveVector();
+    let dx = move.x;
+    let dy = move.y;
+    if (Math.hypot(dx, dy) < 0.05) {
+      const ang = this.getAimAngle();
+      dx = Math.cos(ang);
+      dy = Math.sin(ang);
+    }
+    if (!this.player.startRoll(dx, dy)) return;
+
+    this.audio.playDodgeRoll();
+    // Kick up dark mountain dust at takeoff
+    this.vfx.spawnSparkBurst(this.player.x, this.player.y, 10, '#8d8373');
   }
 
   private performSwordSlash(): void {
@@ -603,6 +621,7 @@ class BerserkSafeZoneGame {
 
     if (!this.input.uiBlocksInput && this.started) {
       const move = this.input.getMoveVector();
+      const wasRolling = this.player.isRolling();
       this.player.update(
         dt,
         move.x,
@@ -613,9 +632,16 @@ class BerserkSafeZoneGame {
           this.vfx.spawnFloatingText(`+${heal} HP`, this.player.x, this.player.y - 84, '#7ce8ff', 15);
         }
       );
+      // Kick up continuous dirt/dust puffs along the ground while rolling across the floor
+      if (this.player.isRolling() && Math.random() < 0.65) {
+        this.vfx.spawnSparkBurst(this.player.x, this.player.y + 2, 2, '#7d7365');
+      } else if (wasRolling && !this.player.isRolling()) {
+        this.vfx.spawnSparkBurst(this.player.x, this.player.y + 2, 7, '#8d8373');
+      }
 
       // Actions
       if (this.input.wasPressed('KeyE')) this.performInteract();
+      if (this.input.wasPressed('Space')) this.performDodgeRoll();
       if (this.input.wasPressed('KeyJ') || this.input.mouseJustClickedLeft) {
         // Check if player directly clicked on a nearby NPC or chest first
         const wp = this.camera.screenToWorld(this.input.mouseX, this.input.mouseY);
@@ -634,7 +660,7 @@ class BerserkSafeZoneGame {
           this.performSwordSlash();
         }
       }
-      if (this.input.wasPressed('Space') || this.input.mouseJustClickedRight) {
+      if (this.input.wasPressed('KeyC') || this.input.mouseJustClickedRight) {
         this.performCannonShot();
       }
       if (this.input.wasPressed('KeyK')) this.performCrossbowShot();

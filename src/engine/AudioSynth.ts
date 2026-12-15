@@ -265,6 +265,43 @@ export class AudioSynth {
     osc.stop(t + 0.7);
   }
 
+  playDodgeRoll(): void {
+    if (this.muted || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    // Fast cloak whoosh + gravel skid
+    const noise = this.createNoiseBurst(0.22);
+    if (noise) {
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(520, t);
+      filter.frequency.exponentialRampToValueAtTime(190, t + 0.21);
+      filter.Q.value = 1.4;
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.22, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+
+      noise.connect(filter);
+      filter.connect(g);
+      g.connect(this.ctx.destination);
+      noise.start(t);
+    }
+
+    // Subtle heavy boot/armor thud on takeoff
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(110, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    const g2 = this.ctx.createGain();
+    g2.gain.setValueAtTime(0.14, t);
+    g2.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    osc.connect(g2);
+    g2.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.14);
+  }
+
   playUiClick(): void {
     if (this.muted || !this.ctx) return;
     const t = this.ctx.currentTime;

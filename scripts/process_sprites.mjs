@@ -756,6 +756,42 @@ async function main() {
   }
 
   // -------------------------------------------------------
+  // 6B. SHEET 04D: Dedicated 4-Frame Grounded Dodge Roll Strip for Guts
+  // -------------------------------------------------------
+  const s4d = await loadRaw(path.join(SHEETS_DIR, '04D_Espadachim_Rolamento.jpg'));
+  const rollCrops = [
+    [28, 308, 338, 232],
+    [375, 304, 278, 236],
+    [668, 308, 348, 232],
+    [1012, 218, 308, 330],
+  ];
+  const rollFrames = [];
+  for (const [rx, ry, rw, rh] of rollCrops) {
+    const cleaned = cleanWhiteBgRegion(s4d.data, s4d.width, rx, ry, rw, rh, {
+      bgThresh: 235,
+      holeThresh: 244,
+      minHoleArea: 16,
+      removeInteriorHoles: true,
+    });
+    keepMainObject(cleaned.data, cleaned.width, cleaned.height, 8);
+    // Uniform scale 0.577 makes standing Frame 4 ~176px tall (exact match to hero_idle/hero_attack!)
+    // while Frames 1-3 stay naturally low (~115px) hugging the ground!
+    const scaledW = Math.round(cleaned.width * 0.577);
+    const scaledH = Math.round(cleaned.height * 0.577);
+    const resized = await sharp(cleaned.data, {
+      raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+    })
+      .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+    rollFrames.push({ data: resized, width: scaledW, height: scaledH });
+  }
+  const rollMeta = await saveAlignedStrip(rollFrames, path.join(OUT_DIR, 'hero/hero_roll.png'));
+  manifest.hero_roll = { src: 'assets/hero/hero_roll.png', ...rollMeta };
+  console.log(`  [OK] hero_roll: ${rollMeta.frames}f ${rollMeta.frameWidth}x${rollMeta.frameHeight}`);
+
+  // -------------------------------------------------------
   // 7. Copy clean Weapon Evolutions, Drops, Shadows & Midland Map
   // -------------------------------------------------------
   const copies = [
