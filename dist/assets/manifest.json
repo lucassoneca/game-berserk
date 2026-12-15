@@ -271,6 +271,22 @@
     "width": 800,
     "height": 185
   },
+  "hero_run": {
+    "src": "assets/hero/hero_run.png",
+    "frames": 6,
+    "frameWidth": 200,
+    "frameHeight": 186,
+    "width": 1200,
+    "height": 186
+  },
+  "hero_attack_combo": {
+    "src": "assets/hero/hero_attack_combo.png",
+    "frames": 6,
+    "frameWidth": 226,
+    "frameHeight": 189,
+    "width": 1356,
+    "height": 189
+  },
   "icon_espada_ferro": {
     "src": "assets/icons/espada_ferro.png",
     "width": 90,

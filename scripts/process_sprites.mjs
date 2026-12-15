@@ -792,6 +792,78 @@ async function main() {
   console.log(`  [OK] hero_roll: ${rollMeta.frames}f ${rollMeta.frameWidth}x${rollMeta.frameHeight}`);
 
   // -------------------------------------------------------
+  // 6C. SHEET 04E: Upgraded 6-Frame Fluid Run Cycle Strip for Guts
+  // -------------------------------------------------------
+  const s4e = await loadRaw(path.join(SHEETS_DIR, '04E_Espadachim_Corrida.jpg'));
+  const runCrops = [
+    [30, 12, 392, 358],
+    [492, 12, 378, 358],
+    [920, 12, 396, 356],
+    [30, 386, 392, 360],
+    [492, 386, 378, 360],
+    [920, 386, 396, 360],
+  ];
+  const runFrames = [];
+  for (const [rx, ry, rw, rh] of runCrops) {
+    const cleaned = cleanWhiteBgRegion(s4e.data, s4e.width, rx, ry, rw, rh, {
+      bgThresh: 235,
+      holeThresh: 244,
+      minHoleArea: 14,
+      removeInteriorHoles: true,
+    });
+    keepMainObject(cleaned.data, cleaned.width, cleaned.height, 8);
+    const scaledW = Math.round(cleaned.width * 0.52);
+    const scaledH = Math.round(cleaned.height * 0.52);
+    const resized = await sharp(cleaned.data, {
+      raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+    })
+      .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+    runFrames.push({ data: resized, width: scaledW, height: scaledH });
+  }
+  const runMeta = await saveAlignedStrip(runFrames, path.join(OUT_DIR, 'hero/hero_run.png'));
+  manifest.hero_run = { src: 'assets/hero/hero_run.png', ...runMeta };
+  console.log(`  [OK] hero_run: ${runMeta.frames}f ${runMeta.frameWidth}x${runMeta.frameHeight}`);
+
+  // -------------------------------------------------------
+  // 6D. SHEET 04F: Upgraded 6-Frame 2-Hit Heavy Sword Combo Strip for Guts
+  // -------------------------------------------------------
+  const s4f = await loadRaw(path.join(SHEETS_DIR, '04F_Espadachim_Ataque_Combo.jpg'));
+  const comboCrops = [
+    [36, 10, 320, 366],
+    [450, 14, 452, 360],
+    [900, 32, 434, 344],
+    [14, 456, 372, 296],
+    [484, 386, 390, 364],
+    [932, 382, 348, 370],
+  ];
+  const comboFrames = [];
+  for (const [rx, ry, rw, rh] of comboCrops) {
+    const cleaned = cleanWhiteBgRegion(s4f.data, s4f.width, rx, ry, rw, rh, {
+      bgThresh: 234,
+      holeThresh: 244,
+      minHoleArea: 14,
+      removeInteriorHoles: true,
+    });
+    keepMainObject(cleaned.data, cleaned.width, cleaned.height, 14);
+    const scaledW = Math.round(cleaned.width * 0.51);
+    const scaledH = Math.round(cleaned.height * 0.51);
+    const resized = await sharp(cleaned.data, {
+      raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+    })
+      .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+    comboFrames.push({ data: resized, width: scaledW, height: scaledH });
+  }
+  const comboMeta = await saveAlignedStrip(comboFrames, path.join(OUT_DIR, 'hero/hero_attack_combo.png'));
+  manifest.hero_attack_combo = { src: 'assets/hero/hero_attack_combo.png', ...comboMeta };
+  console.log(`  [OK] hero_attack_combo: ${comboMeta.frames}f ${comboMeta.frameWidth}x${comboMeta.frameHeight}`);
+
+  // -------------------------------------------------------
   // 7. Copy clean Weapon Evolutions, Drops, Shadows & Midland Map
   // -------------------------------------------------------
   const copies = [

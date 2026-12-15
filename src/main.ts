@@ -185,22 +185,24 @@ class BerserkSafeZoneGame {
   private performSwordSlash(): void {
     this.audio.unlock();
     const angle = this.getAimAngle();
-    if (!this.player.startAttack(angle)) return;
+    const attack = this.player.startAttack(angle);
+    if (!attack.started) return;
 
+    const isUppercut = attack.comboStep === 2;
     const dsLvl = this.player.getItemLevel('dragon_slayer');
-    this.audio.playSwordSwing(dsLvl >= 2);
-    this.camera.shake(dsLvl >= 2 ? 4.5 : 2.5, 0.14);
+    this.audio.playSwordSwing(dsLvl >= 2 || isUppercut);
+    this.camera.shake(isUppercut ? 6.5 : dsLvl >= 2 ? 4.5 : 2.8, isUppercut ? 0.18 : 0.14);
 
-    const range = this.player.getSwordRange();
-    const slashX = this.player.x + Math.cos(angle) * (range * 0.45);
+    const range = this.player.getSwordRange() * (isUppercut ? 1.1 : 1.0);
+    const slashX = this.player.x + Math.cos(angle) * (range * 0.55);
     const slashY = this.player.y + Math.sin(angle) * (range * 0.35);
 
     this.vfx.spawnSpriteEffect({
       spriteKey: 'vfx_corte_sangue',
       x: slashX,
-      y: slashY + 26,
-      rotation: angle * 0.25,
-      scale: 0.72 + (dsLvl - 1) * 0.18,
+      y: slashY + (isUppercut ? 10 : 28),
+      rotation: angle * 0.22 + (isUppercut ? -0.35 : 0.15),
+      scale: (isUppercut ? 0.85 : 0.7) + (dsLvl - 1) * 0.16,
       flipX: Math.cos(angle) < 0,
       duration: 0.24,
       frames: 4,
@@ -208,7 +210,7 @@ class BerserkSafeZoneGame {
 
     // Level 3 Eclipse Blade fires an astral sword wave!
     if (dsLvl >= 3) {
-      const dmg = Math.round(this.player.getSwordDamage() * 0.8);
+      const dmg = Math.round(this.player.getSwordDamage() * (isUppercut ? 1.0 : 0.8));
       this.vfx.projectiles.push({
         kind: 'eclipse_wave',
         spriteKey: 'vfx_onda_espada',
@@ -227,12 +229,12 @@ class BerserkSafeZoneGame {
       });
     }
 
-    // Apply arc damage to Training Dummy & Breakable Carts
-    this.applyMeleeArcDamage(angle, range);
+    // Apply arc damage to Training Dummy & Breakable Carts (+25% bonus on 2nd combo uppercut!)
+    this.applyMeleeArcDamage(angle, range, isUppercut ? 1.25 : 1.0);
   }
 
-  private applyMeleeArcDamage(angle: number, range: number): void {
-    const baseDmg = this.player.getSwordDamage();
+  private applyMeleeArcDamage(angle: number, range: number, comboMult = 1.0): void {
+    const baseDmg = this.player.getSwordDamage() * comboMult;
     const isCrit = Math.random() < this.player.getCritChance();
     const dmg = Math.round(baseDmg * (isCrit ? 1.85 : 0.92 + Math.random() * 0.16));
 
@@ -632,11 +634,13 @@ class BerserkSafeZoneGame {
           this.vfx.spawnFloatingText(`+${heal} HP`, this.player.x, this.player.y - 84, '#7ce8ff', 15);
         }
       );
-      // Kick up continuous dirt/dust puffs along the ground while rolling across the floor
+      // Kick up continuous dirt/dust puffs along the ground while rolling or sprinting
       if (this.player.isRolling() && Math.random() < 0.65) {
         this.vfx.spawnSparkBurst(this.player.x, this.player.y + 2, 2, '#7d7365');
       } else if (wasRolling && !this.player.isRolling()) {
         this.vfx.spawnSparkBurst(this.player.x, this.player.y + 2, 7, '#8d8373');
+      } else if (this.player.animState === 'walk' && Math.random() < 0.18) {
+        this.vfx.spawnSparkBurst(this.player.x, this.player.y + 2, 1, '#6f675b');
       }
 
       // Actions

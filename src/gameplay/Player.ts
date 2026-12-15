@@ -62,6 +62,12 @@ export class Player {
   animTimer = 0;
   actionLockTimer = 0;
   attackCooldown = 0;
+  attackDuration = 0.34;
+  comboStep: 1 | 2 = 1;
+  comboWindowTimer = 0;
+  private attackLungeVx = 0;
+  private attackLungeVy = 0;
+  private runCycleTime = 0;
   cannonCooldown = 0;
   crossbowCooldown = 0;
 
@@ -216,16 +222,32 @@ export class Player {
     return 3;
   }
 
-  startAttack(angle: number): boolean {
-    if (this.attackCooldown > 0 || this.rollTimer > 0) return false;
+  startAttack(angle: number): { started: boolean; comboStep: 1 | 2 } {
+    if (this.attackCooldown > 0 || this.rollTimer > 0) {
+      return { started: false, comboStep: this.comboStep };
+    }
+    // Alternate between Hit 1 (Heavy Overhead Cleave) and Hit 2 (Brutal Upward Reverse Slash)
+    if (this.comboWindowTimer > 0 && this.comboStep === 1) {
+      this.comboStep = 2;
+    } else {
+      this.comboStep = 1;
+    }
+
     this.aimAngle = angle;
     this.facingLeft = Math.cos(angle) < -0.05;
     this.animState = 'attack';
     this.animTimer = 0;
-    const speedFactor = this.rageActiveTimer > 0 ? 0.62 : 1.0;
-    this.actionLockTimer = 0.34 * speedFactor;
-    this.attackCooldown = 0.44 * speedFactor;
-    return true;
+    const speedFactor = this.rageActiveTimer > 0 ? 0.65 : 1.0;
+    this.attackDuration = (this.comboStep === 2 ? 0.36 : 0.32) * speedFactor;
+    this.actionLockTimer = this.attackDuration;
+    this.attackCooldown = (this.comboStep === 2 ? 0.42 : 0.36) * speedFactor;
+    this.comboWindowTimer = this.attackCooldown + 0.55;
+
+    // Subtle heavy forward step-in lunge during sword swing
+    const lunge = this.comboStep === 2 ? 185 : 145;
+    this.attackLungeVx = Math.cos(angle) * lunge;
+    this.attackLungeVy = Math.sin(angle) * lunge * 0.78;
+    return { started: true, comboStep: this.comboStep };
   }
 
   startCannon(angle: number): boolean {
@@ -248,6 +270,7 @@ export class Player {
   ): void {
     this.animTimer += dt;
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    if (this.comboWindowTimer > 0) this.comboWindowTimer = Math.max(0, this.comboWindowTimer - dt);
     if (this.cannonCooldown > 0) this.cannonCooldown = Math.max(0, this.cannonCooldown - dt);
     if (this.crossbowCooldown > 0) this.crossbowCooldown = Math.max(0, this.crossbowCooldown - dt);
     if (this.rollCooldown > 0) this.rollCooldown = Math.max(0, this.rollCooldown - dt);
@@ -312,12 +335,29 @@ export class Player {
     } else {
       // Normal movement (isometric 2.5D vertical movement slightly compressed ~0.78 for natural perspective)
       this.isMoving = Math.hypot(moveX, moveY) > 0.05;
-      if (this.isMoving) {
-        const slowDuringAction = this.actionLockTimer > 0 ? 0.45 : 1.0;
+      if (this.animState === 'attack' && this.actionLockTimer > 0) {
+        // Apply damped forward step-in lunge during early cleave frames
+        const lungeProgress = 1 - this.actionLockTimer / Math.max(0.01, this.attackDuration);
+        if (lungeProgress < 0.55) {
+          const decay = 1 - lungeProgress / 0.55;
+          const resolved = resolvePos(
+            this.x + this.attackLungeVx * decay * dt,
+            this.y + this.attackLungeVy * decay * dt,
+            this.radius
+          );
+          this.x = resolved.x;
+          this.y = resolved.y;
+        }
+      } else if (this.isMoving) {
+        const slowDuringAction = this.actionLockTimer > 0 ? 0.38 : 1.0;
         const spd = this.getMoveSpeed() * slowDuringAction;
         const resolved = resolvePos(this.x + moveX * spd * dt, this.y + moveY * spd * 0.78 * dt, this.radius);
         this.x = resolved.x;
         this.y = resolved.y;
+
+        // Advance smooth run cycle proportional to actual movement speed
+        const speedRatio = spd / this.moveSpeedBase;
+        this.runCycleTime += dt * 10.5 * speedRatio;
 
         if (this.actionLockTimer <= 0 && Math.abs(moveX) > 0.08) {
           this.facingLeft = moveX < 0;
@@ -392,9 +432,15 @@ export class Player {
     let frame = 0;
 
     if (this.animState === 'attack') {
-      key = 'hero_attack';
-      const dur = this.rageActiveTimer > 0 ? 0.21 : 0.34;
-      frame = Math.min(4, Math.floor((this.animTimer / dur) * 5));
+      key = 'hero_attack_combo';
+      const t = Math.min(0.999, this.animTimer / Math.max(0.01, this.attackDuration));
+      if (this.comboStep === 1) {
+        // Hit 1 (Overhead Cleave): 0 (windup 0..24%), 1 (explosive mid-slash 24..60%), 2 (deep follow-through 60..100%)
+        frame = t < 0.24 ? 0 : t < 0.6 ? 1 : 2;
+      } else {
+        // Hit 2 (Upward Reverse Uppercut): 3 (low reverse coil 0..26%), 4 (roaring upward slash 26..68%), 5 (planted recovery 68..100%)
+        frame = t < 0.26 ? 3 : t < 0.68 ? 4 : 5;
+      }
     } else if (this.animState === 'cannon') {
       key = 'hero_cannon';
       frame = Math.min(2, Math.floor((this.animTimer / 0.36) * 3));
@@ -402,15 +448,8 @@ export class Player {
       key = 'hero_rage';
       frame = Math.floor(time * 7) % 4;
     } else if (this.animState === 'walk') {
-      key = 'hero_walk';
-      const fast = this.rageActiveTimer > 0 || this.getItemLevel('elf_dust') >= 2;
-      if (fast) {
-        // Sprint leaning frames 3..5
-        frame = 3 + (Math.floor(time * 11) % 3);
-      } else {
-        // Clean upright march frames 0..2
-        frame = Math.floor(time * 8.5) % 3;
-      }
+      key = 'hero_run';
+      frame = Math.floor(this.runCycleTime) % 6;
     } else {
       key = 'hero_idle';
       if (this.hp < this.maxHp * 0.35) {
@@ -421,12 +460,14 @@ export class Player {
       }
     }
 
-    // Subtle breathing / stride bobbing
-    const bob = this.animState === 'walk' ? Math.abs(Math.sin(time * 11)) * -3 : 0;
+    // Subtle ground stride compression on run passing frames (frames 1 & 4)
+    const runSquash = key === 'hero_run' && (frame === 1 || frame === 4) ? 0.03 : 0;
+    const bob = key === 'hero_run' ? (frame === 2 || frame === 5 ? -3 : 0) : 0;
 
     assets.drawBottomCenter(ctx, key, this.x, this.y + bob, {
       frame,
-      scale: 0.72,
+      scaleX: 0.72 * (1 + runSquash),
+      scaleY: 0.72 * (1 - runSquash),
       flipX: this.facingLeft,
       tint: this.rageActiveTimer > 0 ? '#cc1822' : undefined,
       whiteFlash: this.rageActiveTimer > 0 ? 0.18 + Math.sin(time * 16) * 0.08 : 0,
