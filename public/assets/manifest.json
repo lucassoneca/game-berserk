@@ -1,0 +1,371 @@
+{
+  "hero_idle": {
+    "src": "assets/hero/hero_idle.png",
+    "frames": 4,
+    "frameWidth": 149,
+    "frameHeight": 175,
+    "width": 596,
+    "height": 175
+  },
+  "hero_walk": {
+    "src": "assets/hero/hero_walk.png",
+    "frames": 6,
+    "frameWidth": 165,
+    "frameHeight": 171,
+    "width": 990,
+    "height": 171
+  },
+  "hero_attack": {
+    "src": "assets/hero/hero_attack.png",
+    "frames": 5,
+    "frameWidth": 174,
+    "frameHeight": 176,
+    "width": 870,
+    "height": 176
+  },
+  "hero_cannon": {
+    "src": "assets/hero/hero_cannon.png",
+    "frames": 3,
+    "frameWidth": 157,
+    "frameHeight": 152,
+    "width": 471,
+    "height": 152
+  },
+  "hero_rage": {
+    "src": "assets/hero/hero_rage.png",
+    "frames": 4,
+    "frameWidth": 163,
+    "frameHeight": 157,
+    "width": 652,
+    "height": 157
+  },
+  "vfx_corte_sangue": {
+    "src": "assets/vfx/corte_sangue.png",
+    "frames": 4,
+    "frameWidth": 160,
+    "frameHeight": 150,
+    "width": 640,
+    "height": 150
+  },
+  "vfx_onda_espada": {
+    "src": "assets/vfx/vfx_onda_espada.png",
+    "width": 168,
+    "height": 144
+  },
+  "vfx_fogo_marca": {
+    "src": "assets/vfx/vfx_fogo_marca.png",
+    "width": 168,
+    "height": 144
+  },
+  "vfx_tornado": {
+    "src": "assets/vfx/vfx_tornado.png",
+    "width": 163,
+    "height": 144
+  },
+  "vfx_bola_fogo": {
+    "src": "assets/vfx/vfx_bola_fogo.png",
+    "width": 168,
+    "height": 144
+  },
+  "prop_bau": {
+    "src": "assets/props/bau_amaldicoado.png",
+    "frames": 3,
+    "frameWidth": 97,
+    "frameHeight": 96,
+    "width": 291,
+    "height": 96
+  },
+  "prop_carrinho": {
+    "src": "assets/props/carrinho_guerra.png",
+    "frames": 3,
+    "frameWidth": 128,
+    "frameHeight": 93,
+    "width": 384,
+    "height": 93
+  },
+  "prop_altar": {
+    "src": "assets/props/prop_altar.png",
+    "width": 150,
+    "height": 144
+  },
+  "prop_pilar_tocha": {
+    "src": "assets/props/prop_pilar_tocha.png",
+    "width": 91,
+    "height": 150
+  },
+  "prop_barricada": {
+    "src": "assets/props/prop_barricada.png",
+    "width": 118,
+    "height": 115
+  },
+  "hud_barra_vida": {
+    "src": "assets/ui/hud_barra_vida.png",
+    "width": 221,
+    "height": 84
+  },
+  "hud_critical": {
+    "src": "assets/ui/hud_critical.png",
+    "width": 101,
+    "height": 82
+  },
+  "hud_sangramento": {
+    "src": "assets/ui/hud_sangramento.png",
+    "width": 75,
+    "height": 75
+  },
+  "hud_level_up": {
+    "src": "assets/ui/hud_level_up.png",
+    "width": 125,
+    "height": 86
+  },
+  "hud_behelit": {
+    "src": "assets/ui/hud_behelit.png",
+    "width": 58,
+    "height": 79
+  },
+  "vfx_respingo_sangue": {
+    "src": "assets/ui/vfx_respingo_sangue.png",
+    "width": 95,
+    "height": 100
+  },
+  "tile_pedras_castelo": {
+    "src": "assets/tiles/tile_pedras_castelo.png",
+    "width": 256,
+    "height": 128
+  },
+  "tile_terra_arrasada": {
+    "src": "assets/tiles/tile_terra_arrasada.png",
+    "width": 256,
+    "height": 128
+  },
+  "tile_chao_eclipse": {
+    "src": "assets/tiles/tile_chao_eclipse.png",
+    "width": 256,
+    "height": 128
+  },
+  "tile_lama_amaldicoada": {
+    "src": "assets/tiles/tile_lama_amaldicoada.png",
+    "width": 256,
+    "height": 128
+  },
+  "prop_arvore_morta": {
+    "src": "assets/props/prop_arvore_morta.png",
+    "width": 281,
+    "height": 260
+  },
+  "prop_estatua_demoniaca": {
+    "src": "assets/props/prop_estatua_demoniaca.png",
+    "width": 235,
+    "height": 260
+  },
+  "prop_lapides_goticas": {
+    "src": "assets/props/prop_lapides_goticas.png",
+    "width": 355,
+    "height": 260
+  },
+  "prop_coluna_ruinas": {
+    "src": "assets/props/prop_coluna_ruinas.png",
+    "width": 309,
+    "height": 260
+  },
+  "vfx_virote_besta": {
+    "src": "assets/vfx/vfx_virote_besta.png",
+    "width": 240,
+    "height": 116
+  },
+  "vfx_onda_sombria": {
+    "src": "assets/vfx/vfx_onda_sombria.png",
+    "width": 240,
+    "height": 155
+  },
+  "vfx_aura_espinhos": {
+    "src": "assets/vfx/vfx_aura_espinhos.png",
+    "width": 240,
+    "height": 139
+  },
+  "vfx_chuva_espadas": {
+    "src": "assets/vfx/vfx_chuva_espadas.png",
+    "width": 240,
+    "height": 143
+  },
+  "vfx_explosao_astral": {
+    "src": "assets/vfx/vfx_explosao_astral.png",
+    "width": 240,
+    "height": 138
+  },
+  "npc_godo": {
+    "src": "assets/npcs/npc_godo.png",
+    "width": 107,
+    "height": 190
+  },
+  "npc_rickert": {
+    "src": "assets/npcs/npc_rickert.png",
+    "width": 83,
+    "height": 175
+  },
+  "npc_erica": {
+    "src": "assets/npcs/npc_erica.png",
+    "width": 80,
+    "height": 165
+  },
+  "npc_puck": {
+    "src": "assets/npcs/npc_puck.png",
+    "width": 85,
+    "height": 110
+  },
+  "prop_boneco_treino": {
+    "src": "assets/npcs/prop_boneco_treino.png",
+    "width": 105,
+    "height": 175
+  },
+  "poi_casa_forja_godo": {
+    "src": "assets/pois/poi_casa_forja_godo.png",
+    "width": 364,
+    "height": 384
+  },
+  "poi_entrada_caverna": {
+    "src": "assets/pois/poi_entrada_caverna.png",
+    "width": 358,
+    "height": 325
+  },
+  "poi_cemiterio_espadas": {
+    "src": "assets/pois/poi_cemiterio_espadas.png",
+    "width": 336,
+    "height": 334
+  },
+  "poi_bigorna_bancada": {
+    "src": "assets/pois/poi_bigorna_bancada.png",
+    "width": 220,
+    "height": 175
+  },
+  "poi_ponte_madeira": {
+    "src": "assets/pois/poi_ponte_madeira.png",
+    "width": 300,
+    "height": 217
+  },
+  "poi_penhasco_rocha": {
+    "src": "assets/pois/poi_penhasco_rocha.png",
+    "width": 310,
+    "height": 246
+  },
+  "icon_po_de_elfo": {
+    "src": "assets/icons/icon_po_de_elfo.png",
+    "width": 90,
+    "height": 128
+  },
+  "icon_pedra_amolar": {
+    "src": "assets/icons/icon_pedra_amolar.png",
+    "width": 123,
+    "height": 128
+  },
+  "icon_capa_rasgada": {
+    "src": "assets/icons/icon_capa_rasgada.png",
+    "width": 109,
+    "height": 128
+  },
+  "icon_espada_ferro": {
+    "src": "assets/icons/espada_ferro.png",
+    "width": 90,
+    "height": 102
+  },
+  "icon_matadora_dragoes": {
+    "src": "assets/icons/matadora_dragoes.png",
+    "width": 93,
+    "height": 105
+  },
+  "icon_lamina_eclipse": {
+    "src": "assets/icons/lamina_eclipse.png",
+    "width": 92,
+    "height": 113
+  },
+  "icon_besta_mao": {
+    "src": "assets/icons/besta_mao.png",
+    "width": 98,
+    "height": 93
+  },
+  "icon_besta_repeticao": {
+    "src": "assets/icons/besta_repeticao.png",
+    "width": 102,
+    "height": 102
+  },
+  "icon_balista_estilhas": {
+    "src": "assets/icons/balista_estilhas.png",
+    "width": 111,
+    "height": 93
+  },
+  "icon_braco_canhao": {
+    "src": "assets/icons/braco_canhao.png",
+    "width": 95,
+    "height": 94
+  },
+  "icon_canhao_duplo": {
+    "src": "assets/icons/canhao_duplo.png",
+    "width": 106,
+    "height": 102
+  },
+  "icon_canhao_fogo_negro": {
+    "src": "assets/icons/canhao_fogo_negro.png",
+    "width": 109,
+    "height": 108
+  },
+  "icon_pingente_marca": {
+    "src": "assets/icons/pingente_marca.png",
+    "width": 83,
+    "height": 107
+  },
+  "icon_behelit_desperto": {
+    "src": "assets/icons/behelit_desperto.png",
+    "width": 83,
+    "height": 99
+  },
+  "drop_cristais_exp": {
+    "src": "assets/icons/cristais_exp.png",
+    "width": 67,
+    "height": 75
+  },
+  "drop_behelit": {
+    "src": "assets/icons/behelit_maldito.png",
+    "width": 61,
+    "height": 76
+  },
+  "drop_elixir": {
+    "src": "assets/icons/elixir_vida.png",
+    "width": 55,
+    "height": 76
+  },
+  "drop_braco_ferro": {
+    "src": "assets/icons/braco_ferro.png",
+    "width": 74,
+    "height": 74
+  },
+  "drop_marca_sacrificio": {
+    "src": "assets/icons/marca_sacrificio.png",
+    "width": 54,
+    "height": 77
+  },
+  "drop_moedas": {
+    "src": "assets/icons/moedas_ouro.png",
+    "width": 69,
+    "height": 69
+  },
+  "sombra_pequena": {
+    "src": "assets/ui/sombra_pequena.png",
+    "width": 64,
+    "height": 28
+  },
+  "sombra_media": {
+    "src": "assets/ui/sombra_media.png",
+    "width": 112,
+    "height": 46
+  },
+  "sombra_boss": {
+    "src": "assets/ui/sombra_boss.png",
+    "width": 210,
+    "height": 84
+  },
+  "midland_map": {
+    "src": "assets/map/midland_world_map.jpg",
+    "width": 2048,
+    "height": 2048
+  }
+}

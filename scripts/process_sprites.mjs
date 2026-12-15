@@ -1,0 +1,801 @@
+import sharp from 'sharp';
+import fs from 'fs';
+import path from 'path';
+
+const PACK_DIR = path.resolve('Berserk_Survivor_2.5D_Sprites_Pack');
+const SHEETS_DIR = path.join(PACK_DIR, '00_Sprite_Sheets_Completas');
+const OUT_DIR = path.resolve('public/assets');
+
+function ensureDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+}
+
+function colorDist(r1, g1, b1, r2, g2, b2) {
+  const dr = r1 - r2;
+  const dg = g1 - g2;
+  const db = b1 - b2;
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+/**
+ * Extract a sub-rectangle from a pre-loaded RGBA raw buffer.
+ */
+function cropRaw(src, srcW, x, y, w, h) {
+  const out = Buffer.alloc(w * h * 4);
+  for (let row = 0; row < h; row++) {
+    const sy = y + row;
+    const srcOff = (sy * srcW + x) * 4;
+    const dstOff = row * w * 4;
+    src.copy(out, dstOff, srcOff, srcOff + w * 4);
+  }
+  return { data: out, width: w, height: h };
+}
+
+/**
+ * Flood-fill background removal starting from all border pixels (and optional extra seeds),
+ * plus optional interior trapped-hole removal matching a stricter predicate.
+ */
+function removeBackground(buf, w, h, opts) {
+  const {
+    isBg,
+    isInteriorHole = null,
+    minHoleArea = 20,
+    defringeColor = null,
+    featherEdge = true,
+    softSmokeTop = false,
+  } = opts;
+
+  const visited = new Uint8Array(w * h);
+  const bgMask = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let qHead = 0;
+  let qTail = 0;
+
+  const enqueueIfBg = (x, y) => {
+    const p = y * w + x;
+    if (visited[p]) return;
+    const i = p * 4;
+    if (isBg(buf[i], buf[i + 1], buf[i + 2], x, y)) {
+      visited[p] = 1;
+      bgMask[p] = 1;
+      queue[qTail++] = p;
+    }
+  };
+
+  for (let x = 0; x < w; x++) {
+    enqueueIfBg(x, 0);
+    enqueueIfBg(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    enqueueIfBg(0, y);
+    enqueueIfBg(w - 1, y);
+  }
+
+  while (qHead < qTail) {
+    const p = queue[qHead++];
+    const x = p % w;
+    const y = (p - x) / w;
+    if (x > 0) enqueueIfBg(x - 1, y);
+    if (x < w - 1) enqueueIfBg(x + 1, y);
+    if (y > 0) enqueueIfBg(x, y - 1);
+    if (y < h - 1) enqueueIfBg(x, y + 1);
+  }
+
+  // Optional: detect interior trapped holes (e.g. slate blue between legs or pure white between bridge posts)
+  if (isInteriorHole) {
+    const holeVis = new Uint8Array(w * h);
+    const comp = new Int32Array(w * h);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const start = y * w + x;
+        if (bgMask[start] || holeVis[start]) continue;
+        const si = start * 4;
+        if (!isInteriorHole(buf[si], buf[si + 1], buf[si + 2], x, y)) continue;
+        let ch = 0;
+        let ct = 0;
+        holeVis[start] = 1;
+        comp[ct++] = start;
+        while (ch < ct) {
+          const p = comp[ch++];
+          const px = p % w;
+          const py = (p - px) / w;
+          const neighbors = [
+            px > 0 ? p - 1 : -1,
+            px < w - 1 ? p + 1 : -1,
+            py > 0 ? p - w : -1,
+            py < h - 1 ? p + w : -1,
+          ];
+          for (const np of neighbors) {
+            if (np < 0 || bgMask[np] || holeVis[np]) continue;
+            const ni = np * 4;
+            if (isInteriorHole(buf[ni], buf[ni + 1], buf[ni + 2], np % w, (np / w) | 0)) {
+              holeVis[np] = 1;
+              comp[ct++] = np;
+            }
+          }
+        }
+        if (ct >= minHoleArea) {
+          for (let k = 0; k < ct; k++) {
+            bgMask[comp[k]] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  // Apply transparency to bgMask
+  for (let p = 0; p < w * h; p++) {
+    if (bgMask[p]) {
+      buf[p * 4 + 3] = 0;
+    }
+  }
+
+  // Optional soft smoke alpha on top portion (for chimney smoke on white background)
+  if (softSmokeTop) {
+    const topLimit = Math.floor(h * 0.28);
+    for (let y = 0; y < topLimit; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        if (bgMask[p]) continue;
+        const i = p * 4;
+        const r = buf[i], g = buf[i + 1], b = buf[i + 2];
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        const luma = (r + g + b) / 3;
+        if (sat < 18 && luma > 130) {
+          // Smooth smoke opacity: brighter gray -> more translucent
+          const alpha = Math.max(0, Math.min(255, Math.round(((248 - luma) / 118) * 230)));
+          buf[i] = 95;
+          buf[i + 1] = 95;
+          buf[i + 2] = 100;
+          buf[i + 3] = alpha;
+        }
+      }
+    }
+  }
+
+  // 1px edge defringe & feathering for pixels adjacent to bgMask
+  if (featherEdge && defringeColor) {
+    const [br, bg, bb] = defringeColor;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const p = y * w + x;
+        if (bgMask[p]) continue;
+        let bgNeighbors = 0;
+        if (bgMask[p - 1]) bgNeighbors++;
+        if (bgMask[p + 1]) bgNeighbors++;
+        if (bgMask[p - w]) bgNeighbors++;
+        if (bgMask[p + w]) bgNeighbors++;
+        if (bgNeighbors === 0) continue;
+        const i = p * 4;
+        const d = colorDist(buf[i], buf[i + 1], buf[i + 2], br, bg, bb);
+        if (d < 55) {
+          const factor = Math.max(0.15, Math.min(1, d / 55));
+          buf[i + 3] = Math.round(buf[i + 3] * factor);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Remove tiny isolated alpha speckles (e.g., stray 1-10px dots or corner numbers).
+ */
+function removeSmallIslands(buf, w, h, minArea = 25) {
+  const vis = new Uint8Array(w * h);
+  const comp = new Int32Array(w * h);
+  for (let p = 0; p < w * h; p++) {
+    if (vis[p] || buf[p * 4 + 3] < 20) continue;
+    let ch = 0, ct = 0;
+    vis[p] = 1;
+    comp[ct++] = p;
+    while (ch < ct) {
+      const cur = comp[ch++];
+      const x = cur % w;
+      const y = (cur - x) / w;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const np = ny * w + nx;
+          if (!vis[np] && buf[np * 4 + 3] >= 20) {
+            vis[np] = 1;
+            comp[ct++] = np;
+          }
+        }
+      }
+    }
+    if (ct < minArea) {
+      for (let k = 0; k < ct; k++) buf[comp[k] * 4 + 3] = 0;
+    }
+  }
+}
+
+/**
+ * Keep only the largest connected non-transparent component (plus any nearby pieces within pad px, e.g., coins next to cart).
+ */
+function keepMainObject(buf, w, h, nearPad = 0) {
+  const vis = new Uint8Array(w * h);
+  const comp = new Int32Array(w * h);
+  const comps = [];
+  for (let p = 0; p < w * h; p++) {
+    if (vis[p] || buf[p * 4 + 3] < 20) continue;
+    let ch = 0, ct = 0;
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    vis[p] = 1;
+    comp[ct++] = p;
+    while (ch < ct) {
+      const cur = comp[ch++];
+      const x = cur % w;
+      const y = (cur - x) / w;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const np = ny * w + nx;
+          if (!vis[np] && buf[np * 4 + 3] >= 20) {
+            vis[np] = 1;
+            comp[ct++] = np;
+          }
+        }
+      }
+    }
+    comps.push({ pixels: comp.slice(0, ct), count: ct, minX, minY, maxX, maxY });
+  }
+  if (comps.length === 0) return;
+  comps.sort((a, b) => b.count - a.count);
+  const main = comps[0];
+  for (let idx = 1; idx < comps.length; idx++) {
+    const c = comps[idx];
+    const nearMain =
+      nearPad > 0 &&
+      c.maxX >= main.minX - nearPad &&
+      c.minX <= main.maxX + nearPad &&
+      c.maxY >= main.minY - nearPad &&
+      c.minY <= main.maxY + nearPad &&
+      c.minY >= main.minY + (main.maxY - main.minY) * 0.45;
+    if (!nearMain) {
+      for (let k = 0; k < c.pixels.length; k++) {
+        buf[c.pixels[k] * 4 + 3] = 0;
+      }
+    }
+  }
+}
+
+/**
+ * Find tight bounding box of non-transparent pixels.
+ */
+function getAlphaBBox(buf, w, h, alphaThresh = 16) {
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (buf[(y * w + x) * 4 + 3] >= alphaThresh) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX) return { x: 0, y: 0, w: 1, h: 1 };
+  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+async function saveTightPng(buf, w, h, outPath, opts = {}) {
+  const { pad = 2, maxWidth = null, maxHeight = null } = opts;
+  const bb = getAlphaBBox(buf, w, h);
+  const x0 = Math.max(0, bb.x - pad);
+  const y0 = Math.max(0, bb.y - pad);
+  const x1 = Math.min(w, bb.x + bb.w + pad);
+  const y1 = Math.min(h, bb.y + bb.h + pad);
+  const cw = x1 - x0;
+  const ch = y1 - y0;
+  const cropped = cropRaw(buf, w, x0, y0, cw, ch);
+
+  ensureDir(path.dirname(outPath));
+  let img = sharp(cropped.data, { raw: { width: cw, height: ch, channels: 4 } });
+  if (maxWidth || maxHeight) {
+    img = img.resize({ width: maxWidth ?? undefined, height: maxHeight ?? undefined, fit: 'inside', withoutEnlargement: true });
+  }
+  const info = await img.png({ compressionLevel: 8 }).toFile(outPath);
+  return { width: info.width, height: info.height };
+}
+
+/**
+ * Pack an array of cleaned frame buffers into a single bottom-center aligned horizontal strip PNG.
+ */
+async function saveAlignedStrip(frames, outPath) {
+  const trimmed = frames.map((f) => {
+    const bb = getAlphaBBox(f.data, f.width, f.height);
+    const pad = 2;
+    const x0 = Math.max(0, bb.x - pad);
+    const y0 = Math.max(0, bb.y - pad);
+    const x1 = Math.min(f.width, bb.x + bb.w + pad);
+    const y1 = Math.min(f.height, bb.y + bb.h + pad);
+    return cropRaw(f.data, f.width, x0, y0, x1 - x0, y1 - y0);
+  });
+
+  const cellW = Math.max(...trimmed.map((t) => t.width)) + 4;
+  const cellH = Math.max(...trimmed.map((t) => t.height)) + 4;
+  const stripW = cellW * trimmed.length;
+  const strip = Buffer.alloc(stripW * cellH * 4);
+
+  trimmed.forEach((t, idx) => {
+    // Align bottom-center inside each cell
+    const ox = idx * cellW + Math.floor((cellW - t.width) / 2);
+    const oy = cellH - t.height - 2;
+    for (let y = 0; y < t.height; y++) {
+      for (let x = 0; x < t.width; x++) {
+        const si = (y * t.width + x) * 4;
+        const di = ((oy + y) * stripW + (ox + x)) * 4;
+        strip[di] = t.data[si];
+        strip[di + 1] = t.data[si + 1];
+        strip[di + 2] = t.data[si + 2];
+        strip[di + 3] = t.data[si + 3];
+      }
+    }
+  });
+
+  ensureDir(path.dirname(outPath));
+  await sharp(strip, { raw: { width: stripW, height: cellH, channels: 4 } })
+    .png({ compressionLevel: 8 })
+    .toFile(outPath);
+
+  return { frames: trimmed.length, frameWidth: cellW, frameHeight: cellH, width: stripW, height: cellH };
+}
+
+/**
+ * Extract an isometric 2:1 diamond tile (256x128) cleanly from the top diamond face of a painted Sheet 03 tile!
+ */
+async function extractIsoTile(srcData, srcW, rx, ry, rw, rh, outPath) {
+  const crop = cropRaw(srcData, srcW, rx, ry, rw, rh);
+  // Remove dark sheet background RGB(33, 48, 56)
+  removeBackground(crop.data, crop.width, crop.height, {
+    isBg: (r, g, b) => colorDist(r, g, b, 33, 48, 56) < 28,
+    featherEdge: false,
+  });
+  const bb = getAlphaBBox(crop.data, crop.width, crop.height, 40);
+  // Top face of the 3D isometric tile block occupies top ~82% of its bounding box height
+  // (bottom ~18% is the side bevel thickness). Masking an inner diamond extracts the exact flat walkable top surface!
+  const topH = Math.round(bb.h * 0.80);
+  const topCrop = cropRaw(crop.data, crop.width, bb.x, bb.y, bb.w, topH);
+
+  // Resize top surface to 256x128 and apply crisp 2:1 isometric diamond alpha mask (with 1px overlap anti-seam)
+  const TW = 256;
+  const TH = 128;
+  const resized = await sharp(topCrop.data, { raw: { width: topCrop.width, height: topCrop.height, channels: 4 } })
+    .resize(TW, TH, { fit: 'fill' })
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+
+  const cx = TW / 2;
+  const cy = TH / 2;
+  // Slightly inset source sampling by scaling 108% so the black outer bevel border of the sheet art is excluded!
+  const insetBuf = await sharp(topCrop.data, { raw: { width: topCrop.width, height: topCrop.height, channels: 4 } })
+    .extract({
+      left: Math.round(topCrop.width * 0.05),
+      top: Math.round(topCrop.height * 0.05),
+      width: Math.round(topCrop.width * 0.90),
+      height: Math.round(topCrop.height * 0.90),
+    })
+    .resize(TW, TH, { fit: 'fill' })
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+
+  for (let y = 0; y < TH; y++) {
+    for (let x = 0; x < TW; x++) {
+      const dx = Math.abs(x + 0.5 - cx) / (TW / 2);
+      const dy = Math.abs(y + 0.5 - cy) / (TH / 2);
+      const d = dx + dy;
+      const i = (y * TW + x) * 4;
+      if (d > 1.015) {
+        insetBuf[i + 3] = 0;
+      } else if (d > 0.995) {
+        const edgeA = Math.max(0, Math.min(1, (1.015 - d) / 0.02));
+        insetBuf[i + 3] = Math.round(insetBuf[i + 3] * edgeA);
+      } else {
+        insetBuf[i + 3] = 255;
+      }
+    }
+  }
+
+  ensureDir(path.dirname(outPath));
+  await sharp(insetBuf, { raw: { width: TW, height: TH, channels: 4 } })
+    .png({ compressionLevel: 8 })
+    .toFile(outPath);
+  return { width: TW, height: TH };
+}
+
+async function loadRaw(filePath) {
+  const { data, info } = await sharp(filePath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
+function cleanSheet01Cell(srcData, srcW, x0, x1, y0, y1) {
+  // Inset by 3px to skip the bright cell border lines completely
+  const ix0 = x0 + 3;
+  const iy0 = y0 + 3;
+  const w = Math.max(10, x1 - x0 - 6);
+  const h = Math.max(10, y1 - y0 - 6);
+  const crop = cropRaw(srcData, srcW, ix0, iy0, w, h);
+
+  // Erase only the tiny top-left digit badge ("1".."6") in [0..14, 0..18] without touching sword tips
+  for (let y = 0; y < Math.min(18, h); y++) {
+    for (let x = 0; x < Math.min(14, w); x++) {
+      const i = (y * w + x) * 4;
+      const r = crop.data[i], g = crop.data[i + 1], b = crop.data[i + 2];
+      // Digit badge is pale slate/white without dark black outline around it
+      if (r > 90 && g > 100 && b > 105 && Math.abs(r - b) < 25) {
+        crop.data[i] = 71;
+        crop.data[i + 1] = 85;
+        crop.data[i + 2] = 98;
+      }
+    }
+  }
+
+  // Remove slate-blue cell bg RGB(71, 85, 98) and flat blue-gray ground shadow RGB(46, 58, 70)
+  removeBackground(crop.data, w, h, {
+    isBg: (r, g, b) => {
+      const dMain = colorDist(r, g, b, 71, 85, 98);
+      const dShadow = colorDist(r, g, b, 46, 59, 71);
+      // Require cool blue-slate tint (b >= r + 3) so steel/warm armor/boots are never eaten
+      const isCoolSlate = b >= r + 3 && g >= r;
+      if (dMain < 28 && isCoolSlate) return true;
+      if (dShadow < 18 && b >= r + 8) return true;
+      return false;
+    },
+    isInteriorHole: (r, g, b) => {
+      const dMain = colorDist(r, g, b, 71, 85, 98);
+      return dMain < 19 && b >= r + 6 && g >= r + 2;
+    },
+    minHoleArea: 14,
+    defringeColor: [71, 85, 98],
+    featherEdge: true,
+  });
+
+  removeSmallIslands(crop.data, w, h, 24);
+  // Keep main hero body + sword/cape/vfx, dropping any detached top-left cell number remnant
+  keepMainObject(crop.data, w, h, 24);
+  return crop;
+}
+
+function cleanDarkPanelRegion(srcData, srcW, x, y, w, h, bgRgb, tol = 28, interiorTol = 18) {
+  const crop = cropRaw(srcData, srcW, x, y, w, h);
+  const [br, bg, bb] = bgRgb;
+  removeBackground(crop.data, w, h, {
+    isBg: (r, g, b) => colorDist(r, g, b, br, bg, bb) < tol,
+    isInteriorHole: interiorTol > 0
+      ? (r, g, b) => colorDist(r, g, b, br, bg, bb) < interiorTol && b >= r + 4
+      : null,
+    minHoleArea: 22,
+    defringeColor: bgRgb,
+    featherEdge: true,
+  });
+  removeSmallIslands(crop.data, w, h, 20);
+  return crop;
+}
+
+function cleanWhiteBgRegion(srcData, srcW, x, y, w, h, opts = {}) {
+  const {
+    bgThresh = 236,
+    holeThresh = 245,
+    minHoleArea = 28,
+    softSmokeTop = false,
+    removeInteriorHoles = true,
+  } = opts;
+  const crop = cropRaw(srcData, srcW, x, y, w, h);
+  removeBackground(crop.data, w, h, {
+    isBg: (r, g, b) => {
+      const minC = Math.min(r, g, b);
+      const maxC = Math.max(r, g, b);
+      return minC >= bgThresh && (maxC - minC) < 26;
+    },
+    isInteriorHole: removeInteriorHoles
+      ? (r, g, b) => {
+          const minC = Math.min(r, g, b);
+          const maxC = Math.max(r, g, b);
+          return minC >= holeThresh && (maxC - minC) < 12;
+        }
+      : null,
+    minHoleArea,
+    defringeColor: [255, 255, 255],
+    featherEdge: true,
+    softSmokeTop,
+  });
+  removeSmallIslands(crop.data, w, h, 18);
+  return crop;
+}
+
+async function copyFileSafe(src, dst) {
+  ensureDir(path.dirname(dst));
+  fs.copyFileSync(src, dst);
+  const m = await sharp(dst).metadata();
+  return { width: m.width, height: m.height };
+}
+
+async function main() {
+  console.log('=== Processing Berserk 2.5D Clean Sprites ===');
+  ensureDir(OUT_DIR);
+  const manifest = {};
+
+  // -------------------------------------------------------
+  // 1. SHEET 01: Guts (Espadachim Negro) + VFX
+  // -------------------------------------------------------
+  const s1 = await loadRaw(path.join(SHEETS_DIR, '01_Herois_Inimigos_Itens_Base.png'));
+
+  const heroStrips = [
+    { key: 'hero_idle', y0: 269, y1: 448, cells: [[57, 232], [236, 411], [416, 591], [595, 771]] },
+    { key: 'hero_walk', y0: 269, y1: 448, cells: [[819, 994], [998, 1174], [1178, 1353], [1357, 1533], [1537, 1713], [1717, 1892]] },
+    { key: 'hero_attack', y0: 509, y1: 691, cells: [[57, 232], [236, 411], [415, 591], [595, 771], [774, 950]] },
+    { key: 'hero_cannon', y0: 509, y1: 691, cells: [[998, 1171], [1175, 1347], [1352, 1525]] },
+    { key: 'hero_rage', y0: 509, y1: 691, cells: [[1572, 1745], [1749, 1923], [1927, 2101], [2105, 2278]] },
+  ];
+
+  for (const strip of heroStrips) {
+    const frames = strip.cells.map(([cx0, cx1]) => cleanSheet01Cell(s1.data, s1.width, cx0, cx1, strip.y0, strip.y1));
+    const rel = `hero/${strip.key}.png`;
+    const meta = await saveAlignedStrip(frames, path.join(OUT_DIR, rel));
+    manifest[strip.key] = { src: `assets/${rel}`, ...meta };
+    console.log(`  [OK] ${strip.key}: ${meta.frames}f ${meta.frameWidth}x${meta.frameHeight}`);
+  }
+
+  // Sheet 01 VFX: Corte de Sangue (4 frames cleanly inside dark boxes) + Onda Espada + Fogo Marca + Bola de Fogo
+  const vfxY0 = 1520, vfxY1 = 1690;
+  const slashCells = [[60, 224], [228, 392], [396, 560], [564, 728]];
+  const slashFrames = slashCells.map(([cx0, cx1]) => {
+    const c = cleanDarkPanelRegion(s1.data, s1.width, cx0 + 4, vfxY0 + 18, cx1 - cx0 - 8, vfxY1 - vfxY0 - 22, [34, 48, 57], 30, 0);
+    return c;
+  });
+  manifest.vfx_corte_sangue = {
+    src: 'assets/vfx/corte_sangue.png',
+    ...(await saveAlignedStrip(slashFrames, path.join(OUT_DIR, 'vfx/corte_sangue.png'))),
+  };
+
+  const singleVfxS1 = [
+    { key: 'vfx_onda_espada', x: 750, y: 1538, w: 168, h: 146 },
+    { key: 'vfx_fogo_marca', x: 924, y: 1538, w: 168, h: 146 },
+    { key: 'vfx_tornado', x: 1098, y: 1538, w: 168, h: 146 },
+    { key: 'vfx_bola_fogo', x: 1272, y: 1538, w: 168, h: 146 },
+  ];
+  for (const v of singleVfxS1) {
+    const c = cleanDarkPanelRegion(s1.data, s1.width, v.x, v.y, v.w, v.h, [34, 48, 57], 32, 0);
+    const rel = `vfx/${v.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel));
+    manifest[v.key] = { src: `assets/${rel}`, ...meta };
+  }
+
+  // -------------------------------------------------------
+  // 2. SHEET 02: Baú (3f), Carrinho (3f), Obstáculos & HUD (CLEAN!)
+  // -------------------------------------------------------
+  const s2 = await loadRaw(path.join(SHEETS_DIR, '02_Classes_Avancadas_Evolucoes_Bosses.png'));
+
+  // Baú Amaldiçoado 3 frames strictly below header text and above footer labels (keepMainObject strips arrows/borders)
+  const chestRegions = [
+    [60, 1580, 118, 95],
+    [206, 1572, 118, 102],
+    [346, 1568, 128, 106],
+  ];
+  const chestFrames = chestRegions.map(([x, y, w, h]) => {
+    const c = cleanDarkPanelRegion(s2.data, s2.width, x, y, w, h, [31, 41, 51], 24, 15);
+    keepMainObject(c.data, c.width, c.height, 0);
+    return c;
+  });
+  manifest.prop_bau = {
+    src: 'assets/props/bau_amaldicoado.png',
+    ...(await saveAlignedStrip(chestFrames, path.join(OUT_DIR, 'props/bau_amaldicoado.png'))),
+  };
+
+  // Carrinho de Guerra 3 frames intact wheels (nearPad=18 keeps spilled gold coins on broken cart!)
+  const cartRegions = [
+    [504, 1584, 122, 92],
+    [652, 1584, 124, 92],
+    [820, 1584, 120, 92],
+  ];
+  const cartFrames = cartRegions.map(([x, y, w, h]) => {
+    const c = cleanDarkPanelRegion(s2.data, s2.width, x, y, w, h, [31, 41, 51], 24, 15);
+    keepMainObject(c.data, c.width, c.height, 18);
+    return c;
+  });
+  manifest.prop_carrinho = {
+    src: 'assets/props/carrinho_guerra.png',
+    ...(await saveAlignedStrip(cartFrames, path.join(OUT_DIR, 'props/carrinho_guerra.png'))),
+  };
+
+  // Altar, Pilar de Ossos/Tocha, Barricada de Espinhos
+  const s2Props = [
+    { key: 'prop_altar', x: 960, y: 1515, w: 185, h: 162, bg: [31, 41, 51], tol: 24, itol: 15 },
+    { key: 'prop_pilar_tocha', x: 1148, y: 1515, w: 145, h: 162, bg: [31, 41, 51], tol: 24, itol: 15 },
+    { key: 'prop_barricada', x: 1305, y: 1525, w: 168, h: 150, bg: [31, 41, 51], tol: 24, itol: 16 },
+  ];
+  for (const p of s2Props) {
+    const c = cleanDarkPanelRegion(s2.data, s2.width, p.x, p.y, p.w, p.h, p.bg, p.tol, p.itol);
+    keepMainObject(c.data, c.width, c.height, 14);
+    const rel = `props/${p.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel));
+    manifest[p.key] = { src: `assets/${rel}`, ...meta };
+  }
+
+  // HUD elements cleanly extracted from Sheet 02 bottom-right (complete Health/EXP bar, zero label text!)
+  const s2Hud = [
+    { key: 'hud_barra_vida', x: 1520, y: 1545, w: 225, h: 100, mainOnly: true },
+    { key: 'hud_critical', x: 1752, y: 1540, w: 115, h: 100, mainOnly: false },
+    { key: 'hud_sangramento', x: 1872, y: 1540, w: 105, h: 105, mainOnly: true },
+    { key: 'hud_level_up', x: 1982, y: 1545, w: 135, h: 95, mainOnly: true },
+    { key: 'hud_behelit', x: 2120, y: 1545, w: 80, h: 100, mainOnly: true },
+    { key: 'vfx_respingo_sangue', x: 2202, y: 1545, w: 96, h: 100, mainOnly: false },
+  ];
+  for (const h of s2Hud) {
+    const c = cleanDarkPanelRegion(s2.data, s2.width, h.x, h.y, h.w, h.h, [31, 41, 51], 26, 0);
+    if (h.mainOnly) keepMainObject(c.data, c.width, c.height, 4);
+    const rel = `ui/${h.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel));
+    manifest[h.key] = { src: `assets/${rel}`, ...meta };
+  }
+
+  // -------------------------------------------------------
+  // 3. SHEET 03: Hand-painted Isometric Tiles + Props + VFX
+  // -------------------------------------------------------
+  const s3 = await loadRaw(path.join(SHEETS_DIR, 'Gemini_Generated_Image_jxqturjxqturjxqt.jpeg'));
+
+  const s3Tiles = [
+    { key: 'tile_pedras_castelo', x: 55, y: 245, w: 540, h: 315 },
+    { key: 'tile_terra_arrasada', x: 615, y: 245, w: 540, h: 315 },
+    { key: 'tile_chao_eclipse', x: 1180, y: 245, w: 540, h: 315 },
+    { key: 'tile_lama_amaldicoada', x: 1740, y: 245, w: 540, h: 315 },
+  ];
+  for (const t of s3Tiles) {
+    const rel = `tiles/${t.key}.png`;
+    const meta = await extractIsoTile(s3.data, s3.width, t.x, t.y, t.w, t.h, path.join(OUT_DIR, rel));
+    manifest[t.key] = { src: `assets/${rel}`, ...meta };
+    console.log(`  [OK] ${t.key}: ${meta.width}x${meta.height}`);
+  }
+
+  const s3Props = [
+    { key: 'prop_arvore_morta', x: 65, y: 695, w: 520, h: 295 },
+    { key: 'prop_estatua_demoniaca', x: 635, y: 695, w: 500, h: 295 },
+    { key: 'prop_lapides_goticas', x: 1200, y: 695, w: 520, h: 295 },
+    { key: 'prop_coluna_ruinas', x: 1745, y: 695, w: 520, h: 295 },
+  ];
+  for (const p of s3Props) {
+    const c = cleanDarkPanelRegion(s3.data, s3.width, p.x, p.y, p.w, p.h, [33, 48, 56], 28, 18);
+    const rel = `props/${p.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxHeight: 260 });
+    manifest[p.key] = { src: `assets/${rel}`, ...meta };
+  }
+
+  const s3Vfx = [
+    { key: 'vfx_virote_besta', x: 60, y: 1475, w: 430, h: 215 },
+    { key: 'vfx_onda_sombria', x: 515, y: 1475, w: 410, h: 215 },
+    { key: 'vfx_aura_espinhos', x: 960, y: 1475, w: 410, h: 215 },
+    { key: 'vfx_chuva_espadas', x: 1410, y: 1475, w: 410, h: 215 },
+    { key: 'vfx_explosao_astral', x: 1850, y: 1475, w: 440, h: 215 },
+  ];
+  for (const v of s3Vfx) {
+    const c = cleanDarkPanelRegion(s3.data, s3.width, v.x, v.y, v.w, v.h, [33, 48, 56], 30, 0);
+    const rel = `vfx/${v.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxWidth: 240 });
+    manifest[v.key] = { src: `assets/${rel}`, ...meta };
+  }
+
+  // -------------------------------------------------------
+  // 4. SHEET 04A: Passive Helper NPCs & Training Dummy (White BG)
+  // -------------------------------------------------------
+  const s4a = await loadRaw(path.join(SHEETS_DIR, '04A_NPCs_Safe_Zone.jpg'));
+  const npcs = [
+    { key: 'npc_godo', x: 10, y: 80, w: 320, h: 640, maxH: 190 },
+    { key: 'npc_rickert', x: 338, y: 110, w: 242, h: 610, maxH: 175 },
+    { key: 'npc_erica', x: 575, y: 140, w: 245, h: 580, maxH: 165 },
+    { key: 'npc_puck', x: 820, y: 180, w: 215, h: 420, maxH: 110, removeInteriorHoles: false },
+    { key: 'prop_boneco_treino', x: 1030, y: 110, w: 300, h: 600, maxH: 175 },
+  ];
+  for (const n of npcs) {
+    const c = cleanWhiteBgRegion(s4a.data, s4a.width, n.x, n.y, n.w, n.h, {
+      bgThresh: 234,
+      holeThresh: 244,
+      minHoleArea: 26,
+      removeInteriorHoles: n.removeInteriorHoles !== false,
+    });
+    const rel = `npcs/${n.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxHeight: n.maxH });
+    manifest[n.key] = { src: `assets/${rel}`, ...meta };
+    console.log(`  [OK] ${n.key}: ${meta.width}x${meta.height}`);
+  }
+
+  // -------------------------------------------------------
+  // 5. SHEET 04B: Casa do Ferreiro POIs (White BG, 2x3 grid)
+  // -------------------------------------------------------
+  const s4b = await loadRaw(path.join(SHEETS_DIR, '04B_Casa_do_Ferreiro_POIs.jpg'));
+  const pois = [
+    { key: 'poi_casa_forja_godo', x: 0, y: 0, w: 425, h: 420, maxW: 440, softSmokeTop: true },
+    { key: 'poi_entrada_caverna', x: 430, y: 15, w: 400, h: 400, maxW: 390 },
+    { key: 'poi_cemiterio_espadas', x: 835, y: 10, w: 410, h: 405, maxW: 360 },
+    { key: 'poi_bigorna_bancada', x: 20, y: 430, w: 390, h: 390, maxW: 220 },
+    { key: 'poi_ponte_madeira', x: 425, y: 440, w: 400, h: 380, maxW: 300 },
+    { key: 'poi_penhasco_rocha', x: 835, y: 430, w: 410, h: 395, maxW: 310 },
+  ];
+  for (const p of pois) {
+    const c = cleanWhiteBgRegion(s4b.data, s4b.width, p.x, p.y, p.w, p.h, {
+      bgThresh: 236,
+      holeThresh: 245,
+      minHoleArea: 22,
+      softSmokeTop: !!p.softSmokeTop,
+    });
+    const rel = `pois/${p.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxWidth: p.maxW });
+    manifest[p.key] = { src: `assets/${rel}`, ...meta };
+    console.log(`  [OK] ${p.key}: ${meta.width}x${meta.height}`);
+  }
+
+  // -------------------------------------------------------
+  // 6. SHEET 04C: 3 Missing Lore Item Icons (White BG)
+  // -------------------------------------------------------
+  const s4c = await loadRaw(path.join(SHEETS_DIR, '04C_Itens_Lore_Extras.jpg'));
+  const extraIcons = [
+    { key: 'icon_po_de_elfo', x: 40, y: 120, w: 400, h: 520, removeInteriorHoles: false },
+    { key: 'icon_pedra_amolar', x: 455, y: 120, w: 430, h: 520 },
+    { key: 'icon_capa_rasgada', x: 895, y: 120, w: 420, h: 520 },
+  ];
+  for (const ic of extraIcons) {
+    const c = cleanWhiteBgRegion(s4c.data, s4c.width, ic.x, ic.y, ic.w, ic.h, {
+      bgThresh: 234,
+      holeThresh: 245,
+      minHoleArea: 30,
+      removeInteriorHoles: ic.removeInteriorHoles !== false,
+    });
+    const rel = `icons/${ic.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxHeight: 128 });
+    manifest[ic.key] = { src: `assets/${rel}`, ...meta };
+    console.log(`  [OK] ${ic.key}: ${meta.width}x${meta.height}`);
+  }
+
+  // -------------------------------------------------------
+  // 7. Copy clean Weapon Evolutions, Drops, Shadows & Midland Map
+  // -------------------------------------------------------
+  const copies = [
+    // Weapons
+    ['icon_espada_ferro', '03_Armas_e_Evolucoes/01_Espada/01_espada_de_ferro.png', 'icons/espada_ferro.png'],
+    ['icon_matadora_dragoes', '03_Armas_e_Evolucoes/01_Espada/02_matadora_de_dragoes.png', 'icons/matadora_dragoes.png'],
+    ['icon_lamina_eclipse', '03_Armas_e_Evolucoes/01_Espada/03_lamina_do_eclipse.png', 'icons/lamina_eclipse.png'],
+    ['icon_besta_mao', '03_Armas_e_Evolucoes/02_Besta/01_besta_de_mao.png', 'icons/besta_mao.png'],
+    ['icon_besta_repeticao', '03_Armas_e_Evolucoes/02_Besta/02_besta_de_repeticao.png', 'icons/besta_repeticao.png'],
+    ['icon_balista_estilhas', '03_Armas_e_Evolucoes/02_Besta/03_balista_de_estilhas.png', 'icons/balista_estilhas.png'],
+    ['icon_braco_canhao', '03_Armas_e_Evolucoes/03_Canhao/01_braco_de_canhao.png', 'icons/braco_canhao.png'],
+    ['icon_canhao_duplo', '03_Armas_e_Evolucoes/03_Canhao/02_canhao_duplo.png', 'icons/canhao_duplo.png'],
+    ['icon_canhao_fogo_negro', '03_Armas_e_Evolucoes/03_Canhao/03_canhao_de_fogo_negro.png', 'icons/canhao_fogo_negro.png'],
+    ['icon_pingente_marca', '03_Armas_e_Evolucoes/05_Reliquia/02_pingente_da_marca.png', 'icons/pingente_marca.png'],
+    ['icon_behelit_desperto', '03_Armas_e_Evolucoes/05_Reliquia/03_behelit_desperto.png', 'icons/behelit_desperto.png'],
+    // Drops
+    ['drop_cristais_exp', '05_Itens_Drops_e_Cenario/Drops_e_Coletaveis/01_cristais_exp.png', 'icons/cristais_exp.png'],
+    ['drop_behelit', '05_Itens_Drops_e_Cenario/Drops_e_Coletaveis/02_behelit_maldito.png', 'icons/behelit_maldito.png'],
+    ['drop_elixir', '05_Itens_Drops_e_Cenario/Drops_e_Coletaveis/03_elixir_vida.png', 'icons/elixir_vida.png'],
+    ['drop_braco_ferro', '05_Itens_Drops_e_Cenario/Drops_e_Coletaveis/04_braco_de_ferro.png', 'icons/braco_ferro.png'],
+    ['drop_marca_sacrificio', '05_Itens_Drops_e_Cenario/Drops_e_Coletaveis/08_marca_do_sacrificio.png', 'icons/marca_sacrificio.png'],
+    ['drop_moedas', '05_Itens_Drops_e_Cenario/Drops_e_Coletaveis/09_moedas_de_ouro.png', 'icons/moedas_ouro.png'],
+    // Shadows
+    ['sombra_pequena', '07_Extras_Survivor_2.5D/sombra_2.5d_pequena.png', 'ui/sombra_pequena.png'],
+    ['sombra_media', '07_Extras_Survivor_2.5D/sombra_2.5d_media.png', 'ui/sombra_media.png'],
+    ['sombra_boss', '07_Extras_Survivor_2.5D/sombra_2.5d_boss.png', 'ui/sombra_boss.png'],
+    // World map
+    ['midland_map', 'mapa/Gemini_Generated_Image_tmwfb0tmwfb0tmwf.jpeg', 'map/midland_world_map.jpg'],
+  ];
+
+  for (const [key, srcRel, dstRel] of copies) {
+    const meta = await copyFileSafe(path.join(PACK_DIR, srcRel), path.join(OUT_DIR, dstRel));
+    manifest[key] = { src: `assets/${dstRel}`, ...meta };
+  }
+
+  fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  console.log(`\n=== Done! Wrote ${Object.keys(manifest).length} clean assets to public/assets/manifest.json ===`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

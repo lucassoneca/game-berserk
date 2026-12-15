@@ -1,0 +1,377 @@
+[
+  {
+    "category": "01_Herois/Espadachim_Negro/01_Idle",
+    "name": "espadachim_idle",
+    "frames": 4
+  },
+  {
+    "category": "01_Herois/Espadachim_Negro/02_Andar",
+    "name": "espadachim_andar",
+    "frames": 6
+  },
+  {
+    "category": "01_Herois/Espadachim_Negro/03_Ataque_Espada",
+    "name": "espadachim_ataque",
+    "frames": 5
+  },
+  {
+    "category": "01_Herois/Espadachim_Negro/04_Canhao_Braco",
+    "name": "espadachim_canhao",
+    "frames": 3
+  },
+  {
+    "category": "01_Herois/Espadachim_Negro/05_Furia_Berserker",
+    "name": "espadachim_furia",
+    "frames": 4
+  },
+  {
+    "category": "01_Herois/Cavaleiro_de_Ferro",
+    "name": "cavaleiro_ferro",
+    "frames": 4
+  },
+  {
+    "category": "01_Herois/Bruxa_das_Trevas",
+    "name": "bruxa_trevas",
+    "frames": 4
+  },
+  {
+    "category": "01_Herois/Cacador_de_Monstros",
+    "name": "cacador_monstros",
+    "frames": 4
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Zumbi_de_Guerra",
+    "name": "zumbi_guerra",
+    "frames": 4
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Cao_Sarnento_Demonio",
+    "name": "cao_demonio",
+    "frames": 4
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Menor_Gargula",
+    "name": "gargula_01.png",
+    "frames": 1
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Menor_Gargula",
+    "name": "gargula_02.png",
+    "frames": 1
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Menor_Gargula",
+    "name": "gargula_03_ataque.png",
+    "frames": 1
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Executor_Miniboss",
+    "name": "apostolo_executor",
+    "frames": 2
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Tita_Boss",
+    "name": "apostolo_tita_boss",
+    "frames": 2
+  },
+  {
+    "category": "04_Efeitos_VFX/Corte_Sangue",
+    "name": "corte_sangue",
+    "frames": 4
+  },
+  {
+    "category": "04_Efeitos_VFX",
+    "name": "onda_espada.png",
+    "frames": 1
+  },
+  {
+    "category": "04_Efeitos_VFX",
+    "name": "fogo_marca_sacrificio.png",
+    "frames": 1
+  },
+  {
+    "category": "04_Efeitos_VFX",
+    "name": "tornado_sombrio.png",
+    "frames": 1
+  },
+  {
+    "category": "04_Efeitos_VFX",
+    "name": "bola_de_fogo.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "01_cristais_exp.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "02_behelit_maldito.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "03_elixir_vida.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "04_braco_de_ferro.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "05_capacete_berserker.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "06_espada_quebrada.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "07_cranio_amaldicoado.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "08_marca_do_sacrificio.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Drops_e_Coletaveis",
+    "name": "09_moedas_de_ouro.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Espadachim_Armadura_Berserker",
+    "name": "01_idle_feral.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Espadachim_Armadura_Berserker",
+    "name": "02_corrida_feral.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Espadachim_Armadura_Berserker",
+    "name": "03_corte_devastador.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Espadachim_Armadura_Berserker",
+    "name": "04_fera_da_escuridao.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Cavaleiro_do_Cranio_Skull_Knight",
+    "name": "01_idle.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Cavaleiro_do_Cranio_Skull_Knight",
+    "name": "02_marcha.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Cavaleiro_do_Cranio_Skull_Knight",
+    "name": "03_corte_espacial.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Cavaleiro_do_Cranio_Skull_Knight",
+    "name": "04_espada_behelit.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Inquisidor_Fanatico",
+    "name": "01_idle.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Inquisidor_Fanatico",
+    "name": "02_golpe.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Inquisidor_Fanatico",
+    "name": "03_julgamento.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Esgrimista_do_Vento",
+    "name": "01_idle.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Esgrimista_do_Vento",
+    "name": "02_estocada_rapida.png",
+    "frames": 1
+  },
+  {
+    "category": "01_Herois/Esgrimista_do_Vento",
+    "name": "03_esquiva.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/01_Espada",
+    "name": "01_espada_de_ferro.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/01_Espada",
+    "name": "02_matadora_de_dragoes.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/01_Espada",
+    "name": "03_lamina_do_eclipse.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/02_Besta",
+    "name": "01_besta_de_mao.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/02_Besta",
+    "name": "02_besta_de_repeticao.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/02_Besta",
+    "name": "03_balista_de_estilhas.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/03_Canhao",
+    "name": "01_braco_de_canhao.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/03_Canhao",
+    "name": "02_canhao_duplo.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/03_Canhao",
+    "name": "03_canhao_de_fogo_negro.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/04_Foice",
+    "name": "01_foice_herege.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/04_Foice",
+    "name": "02_foice_de_correntes.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/04_Foice",
+    "name": "03_turbilhao_de_almas.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/05_Reliquia",
+    "name": "01_amuleto_comum.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/05_Reliquia",
+    "name": "02_pingente_da_marca.png",
+    "frames": 1
+  },
+  {
+    "category": "03_Armas_e_Evolucoes/05_Reliquia",
+    "name": "03_behelit_desperto.png",
+    "frames": 1
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Serpente_Elite",
+    "name": "apostolo_serpente_01_idle.png",
+    "frames": 1
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Serpente_Elite",
+    "name": "apostolo_serpente_02_strike.png",
+    "frames": 1
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Serpente_Elite",
+    "name": "apostolo_serpente_03_slither.png",
+    "frames": 1
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_Centauro_Miniboss",
+    "name": "apostolo_centauro",
+    "frames": 2
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/O_Conde_Apostolo_Lesma_Boss",
+    "name": "apostolo_conde",
+    "frames": 2
+  },
+  {
+    "category": "02_Inimigos_e_Bosses/Apostolo_da_Noite_Boss_Final",
+    "name": "apostolo_da_noite",
+    "frames": 2
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Bau_Amaldicoado",
+    "name": "bau_amaldicoado",
+    "frames": 3
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Carrinho_de_Guerra",
+    "name": "carrinho_guerra",
+    "frames": 3
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Obstaculos_Arena",
+    "name": "altar_de_sacrificio.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Obstaculos_Arena",
+    "name": "pilar_de_ossos_tocha.png",
+    "frames": 1
+  },
+  {
+    "category": "05_Itens_Drops_e_Cenario/Obstaculos_Arena",
+    "name": "barricada_de_espinhos.png",
+    "frames": 1
+  },
+  {
+    "category": "06_UI_e_HUD",
+    "name": "barra_vida_exp.png",
+    "frames": 1
+  },
+  {
+    "category": "06_UI_e_HUD",
+    "name": "texto_999_critical.png",
+    "frames": 1
+  },
+  {
+    "category": "06_UI_e_HUD",
+    "name": "status_sangramento.png",
+    "frames": 1
+  },
+  {
+    "category": "06_UI_e_HUD",
+    "name": "banner_level_up.png",
+    "frames": 1
+  },
+  {
+    "category": "06_UI_e_HUD",
+    "name": "icone_behelit_hud.png",
+    "frames": 1
+  },
+  {
+    "category": "04_Efeitos_VFX",
+    "name": "vfx_respingo_sangue.png",
+    "frames": 1
+  }
+]
