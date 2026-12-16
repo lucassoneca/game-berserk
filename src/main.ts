@@ -198,40 +198,51 @@ class BerserkSafeZoneGame {
     const slashX = this.player.x + Math.cos(angle) * (range * 0.55);
     const slashY = this.player.y + Math.sin(angle) * (range * 0.35);
 
+    // Clean metallic steel wind-slash sparks on swing (pure melee — no projectiles, no blood unless hitting an enemy mob)
+    this.vfx.spawnSparkBurst(slashX, slashY - 18, isUppercut ? 7 : 4, '#d4dde8');
+
+    // Apply frontal arc damage to Training Dummy & Breakable Carts (+25% bonus on 2nd combo uppercut!)
+    this.applyMeleeArcDamage(angle, range, isUppercut ? 1.25 : 1.0);
+  }
+
+  /**
+   * Dedicated blood impact VFX — ONLY invoked when hitting a living enemy mob (never on air swings, dummy, or carts).
+   */
+  protected spawnEnemyBloodHit(x: number, y: number, angle: number, isCrit: boolean): void {
     this.vfx.spawnSpriteEffect({
       spriteKey: 'vfx_corte_sangue',
-      x: slashX,
-      y: slashY + (isUppercut ? 10 : 28),
-      rotation: angle * 0.22 + (isUppercut ? -0.35 : 0.15),
-      scale: (isUppercut ? 0.85 : 0.7) + (dsLvl - 1) * 0.16,
+      x,
+      y: y - 16,
+      rotation: angle * 0.25,
+      scale: isCrit ? 0.95 : 0.72,
       flipX: Math.cos(angle) < 0,
-      duration: 0.24,
+      duration: 0.26,
       frames: 4,
     });
+    this.vfx.spawnSpriteEffect({
+      spriteKey: 'vfx_respingo_sangue',
+      x,
+      y: y - 20,
+      rotation: Math.random() * 0.6 - 0.3,
+      scale: isCrit ? 0.95 : 0.68,
+      flipX: Math.cos(angle) < 0,
+      duration: 0.28,
+      frames: 1,
+    });
+    this.vfx.spawnSparkBurst(x, y - 26, isCrit ? 16 : 9, '#b81824');
+  }
 
-    // Level 3 Eclipse Blade fires an astral sword wave!
-    if (dsLvl >= 3) {
-      const dmg = Math.round(this.player.getSwordDamage() * (isUppercut ? 1.0 : 0.8));
-      this.vfx.projectiles.push({
-        kind: 'eclipse_wave',
-        spriteKey: 'vfx_onda_espada',
-        x: slashX,
-        y: slashY,
-        vx: Math.cos(angle) * 520,
-        vy: Math.sin(angle) * 420,
-        rotation: angle,
-        scale: 0.65,
-        damage: dmg,
-        isCrit: Math.random() < this.player.getCritChance(),
-        radius: 34,
-        aoeRadius: 0,
-        life: 0.75,
-        hitIds: new Set(),
-      });
-    }
-
-    // Apply arc damage to Training Dummy & Breakable Carts (+25% bonus on 2nd combo uppercut!)
-    this.applyMeleeArcDamage(angle, range, isUppercut ? 1.25 : 1.0);
+  private isInMeleeArc(targetX: number, targetY: number, aimAngle: number, maxRange: number): boolean {
+    const dx = targetX - this.player.x;
+    const dy = targetY - this.player.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxRange) return false;
+    if (dist < 54) return true; // Point-blank cleave always connects
+    const toTarget = Math.atan2(dy, dx);
+    let diff = toTarget - aimAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return Math.abs(diff) <= 1.95; // Generous ~112° frontal Dragon Slayer cleave arc
   }
 
   private applyMeleeArcDamage(angle: number, range: number, comboMult = 1.0): void {
@@ -239,40 +250,28 @@ class BerserkSafeZoneGame {
     const isCrit = Math.random() < this.player.getCritChance();
     const dmg = Math.round(baseDmg * (isCrit ? 1.85 : 0.92 + Math.random() * 0.16));
 
-    // Check Training Dummy
+    // Check Training Dummy (wooden/straw target — sparks & wood/straw chips, NEVER blood!)
     const dummy = this.interactables.dummy;
-    const dDist = Math.hypot(dummy.x - this.player.x, dummy.y - this.player.y);
-    if (dDist <= range + 34) {
+    if (this.isInMeleeArc(dummy.x, dummy.y, angle, range + 34)) {
       this.interactables.hitDummy(dmg, isCrit, Math.cos(angle), this.time);
       this.player.addRage(isCrit ? 14 : 8);
       this.audio.playHitClang(isCrit);
       this.camera.shake(isCrit ? 7.5 : 4, 0.18);
-      this.vfx.spawnSparkBurst(dummy.x, dummy.y - 36, isCrit ? 18 : 10, isCrit ? '#ff5c47' : '#ffb85c');
-      this.vfx.spawnSpriteEffect({
-        spriteKey: 'vfx_respingo_sangue',
-        x: dummy.x,
-        y: dummy.y - 20,
-        rotation: Math.random() * 0.6 - 0.3,
-        scale: isCrit ? 0.95 : 0.68,
-        flipX: Math.cos(angle) < 0,
-        duration: 0.28,
-        frames: 1,
-      });
+      this.vfx.spawnSparkBurst(dummy.x, dummy.y - 36, isCrit ? 16 : 9, isCrit ? '#ffd166' : '#d6b274');
       this.vfx.spawnFloatingText(
         isCrit ? `${dmg}!` : `${dmg}`,
         dummy.x,
         dummy.y - 95,
-        isCrit ? '#ff3b42' : '#f7f1e1',
+        isCrit ? '#ffd166' : '#f7f1e1',
         isCrit ? 24 : 18,
         isCrit
       );
     }
 
-    // Check Destructible Carts
+    // Check Destructible Carts (wooden/iron props — sparks & splinters, NEVER blood!)
     for (const cart of this.interactables.carts) {
       if (cart.broken) continue;
-      const cDist = Math.hypot(cart.x - this.player.x, cart.y - this.player.y);
-      if (cDist <= range + 38) {
+      if (this.isInMeleeArc(cart.x, cart.y, angle, range + 38)) {
         this.damageCart(cart, dmg, isCrit);
       }
     }

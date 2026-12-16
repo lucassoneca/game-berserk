@@ -31,7 +31,7 @@ export const LORE_ITEMS: Record<ItemId, LoreItemDef> = {
     iconByLevel: ['icon_espada_ferro', 'icon_matadora_dragoes', 'icon_lamina_eclipse'],
     lore: 'Uma lâmina colossal forjada por Godo. Grande demais, grossa demais, pesada demais e rústica demais para ser chamada de espada... era mais como um bloco maciço de ferro bruto.',
     functionText:
-      'Aumenta o tamanho do arco de corte em +40%, adiciona +35% de Dano de Impacto e 20% de chance de mutilar e derrubar (knockback). No Nível 3, evolui para a Lâmina do Eclipse disparando ondas cortantes.',
+      'Aumenta o alcance do arco de corte corpo a corpo em +25% por nível e adiciona +35% de Dano de Impacto bruto. No Nível 3, evolui para a Lâmina do Eclipse com força avassaladora capaz de fender apóstolos.',
     provider: 'godo',
     starterLevel: 1,
   },

@@ -42,10 +42,10 @@
   "vfx_corte_sangue": {
     "src": "assets/vfx/corte_sangue.png",
     "frames": 4,
-    "frameWidth": 160,
-    "frameHeight": 150,
-    "width": 640,
-    "height": 150
+    "frameWidth": 140,
+    "frameHeight": 122,
+    "width": 560,
+    "height": 122
   },
   "vfx_onda_espada": {
     "src": "assets/vfx/vfx_onda_espada.png",

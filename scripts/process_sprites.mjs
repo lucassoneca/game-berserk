@@ -549,11 +549,25 @@ async function main() {
     console.log(`  [OK] ${strip.key}: ${meta.frames}f ${meta.frameWidth}x${meta.frameHeight}`);
   }
 
-  // Sheet 01 VFX: Corte de Sangue (4 frames cleanly inside dark boxes) + Onda Espada + Fogo Marca + Bola de Fogo
+  // Sheet 01 VFX: Corte de Sangue (4 frames — only used when hitting enemy mobs; remove slate-blue cell bg & digits!)
   const vfxY0 = 1520, vfxY1 = 1690;
   const slashCells = [[60, 224], [228, 392], [396, 560], [564, 728]];
   const slashFrames = slashCells.map(([cx0, cx1]) => {
-    const c = cleanDarkPanelRegion(s1.data, s1.width, cx0 + 4, vfxY0 + 18, cx1 - cx0 - 8, vfxY1 - vfxY0 - 22, [34, 48, 57], 30, 0);
+    const c = cropRaw(s1.data, s1.width, cx0 + 4, vfxY0 + 18, cx1 - cx0 - 8, vfxY1 - vfxY0 - 22);
+    // Keep only warm red/crimson blood pixels and dark crimson outlines; strip slate-blue cell bg & top-left digits
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) {
+        const i = (y * c.width + x) * 4;
+        const r = c.data[i], g = c.data[i + 1], b = c.data[i + 2];
+        const isTopLeftDigit = x < 26 && y < 34;
+        const isBlood = r > b + 18 && r > g + 14;
+        const isDarkBloodEdge = r > b + 6 && r < 95 && g < 65 && b < 65;
+        if (isTopLeftDigit || (!isBlood && !isDarkBloodEdge)) {
+          c.data[i + 3] = 0;
+        }
+      }
+    }
+    removeSmallIslands(c.data, c.width, c.height, 14);
     return c;
   });
   manifest.vfx_corte_sangue = {
@@ -968,7 +982,8 @@ async function main() {
     [932, 382, 348, 370],
   ];
   const comboFrames = [];
-  for (const [rx, ry, rw, rh] of comboCrops) {
+  for (let fi = 0; fi < comboCrops.length; fi++) {
+    const [rx, ry, rw, rh] = comboCrops[fi];
     const cleaned = cleanWhiteBgRegion(s4f.data, s4f.width, rx, ry, rw, rh, {
       bgThresh: 234,
       holeThresh: 244,
@@ -976,6 +991,37 @@ async function main() {
       removeInteriorHoles: true,
     });
     keepMainObject(cleaned.data, cleaned.width, cleaned.height, 14);
+
+    // Convert crimson/pink blood-colored slash arcs & blade smears (on swing frames 1, 2, 4)
+    // into clean gleaming silver-steel wind-slash trails while keeping Guts' skin & boots untouched
+    if (fi === 1 || fi === 2 || fi === 4) {
+      const cw = cleaned.width;
+      const ch = cleaned.height;
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) {
+          const i = (y * cw + x) * 4;
+          if (cleaned.data[i + 3] < 20) continue;
+          // Slash arcs & blade occupy the top band or right half of the frame
+          const inSlashRegion = x > cw * 0.52 || y < ch * 0.34;
+          if (!inSlashRegion) continue;
+          const r = cleaned.data[i];
+          const g = cleaned.data[i + 1];
+          const b = cleaned.data[i + 2];
+          const isCrimson =
+            r > 55 && r - g >= 18 && r - b >= 20 && Math.abs(g - b) <= 22 && g < r * 0.8;
+          const isPalePink =
+            r > 155 && r - g >= 10 && r - b >= 10 && Math.abs(g - b) <= 20;
+          if (isCrimson || isPalePink) {
+            const boost = isPalePink ? 18 : r > 130 ? 44 : 30;
+            const steel = Math.min(246, Math.round(r * 0.68 + g * 0.36 + boost));
+            cleaned.data[i] = Math.round(steel * 0.92);
+            cleaned.data[i + 1] = Math.round(steel * 0.96);
+            cleaned.data[i + 2] = steel;
+          }
+        }
+      }
+    }
+
     const scaledW = Math.round(cleaned.width * 0.51);
     const scaledH = Math.round(cleaned.height * 0.51);
     const resized = await sharp(cleaned.data, {

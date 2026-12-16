@@ -30,7 +30,7 @@ export interface SpriteEffect {
 }
 
 export interface Projectile {
-  kind: 'cannon' | 'bolt' | 'eclipse_wave';
+  kind: 'cannon' | 'bolt';
   spriteKey: string;
   x: number;
   y: number;
