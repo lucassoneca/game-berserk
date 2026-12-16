@@ -435,27 +435,30 @@ class BerserkSafeZoneGame {
     this.vfx.spawnSparkBurst(muzzleX - Math.cos(angle) * 6, muzzleY, 10, '#8d949e');
 
     const cannonId = this.player.equipped.cannon.templateId;
+    const isBlackfire = cannonId === 'blackfire_cannon';
     const isCrit = Math.random() < this.player.getCritChance();
     const dmg = Math.round(this.player.getCannonDamage() * (isCrit ? 1.7 : 1));
-    const shots = cannonId === 'double_powder_cannon' || cannonId === 'blackfire_cannon' ? 2 : 1;
+    const shots = cannonId === 'double_powder_cannon' || isBlackfire ? 2 : 1;
 
     for (let i = 0; i < shots; i++) {
       const spread = shots === 2 ? (i === 0 ? -0.1 : 0.1) : 0;
       const a = angle + spread;
       this.vfx.projectiles.push({
         kind: 'cannon',
-        spriteKey: 'vfx_bola_fogo',
+        spriteKey: 'vfx_bala_canhao',
         x: muzzleX,
         y: muzzleY,
-        vx: Math.cos(a) * 560,
-        vy: Math.sin(a) * 440,
+        vx: Math.cos(a) * 610,
+        vy: Math.sin(a) * 475,
         rotation: a,
-        scale: cannonId === 'blackfire_cannon' ? 0.72 : 0.56,
+        scale: isBlackfire ? 0.84 : 0.72,
         damage: dmg,
         isCrit,
-        radius: 26,
-        aoeRadius: 115,
-        life: 1.0,
+        radius: 24,
+        aoeRadius: 118,
+        life: 0.95,
+        age: 0,
+        isBlackfire,
         hitIds: new Set(),
       });
     }
@@ -665,12 +668,22 @@ class BerserkSafeZoneGame {
     const dummy = this.interactables.dummy;
     for (const pr of this.vfx.projectiles) {
       pr.life -= dt;
+      pr.age = (pr.age ?? 0) + dt;
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
 
-      // Trail embers on cannonball
-      if (pr.kind === 'cannon' && Math.random() < 0.7) {
-        this.vfx.spawnEmber(pr.x, pr.y, '#ff7726');
+      // Heavy gunpowder smoke & burning ember wake behind the iron hand-cannonball
+      if (pr.kind === 'cannon') {
+        if (Math.random() < 0.82) {
+          this.vfx.spawnCannonSmoke(pr.x, pr.y, -pr.vx * 0.1, -pr.vy * 0.1, !!pr.isBlackfire);
+        }
+        if (Math.random() < 0.7) {
+          this.vfx.spawnEmber(
+            pr.x,
+            pr.y - 16,
+            pr.isBlackfire ? '#c94aff' : Math.random() > 0.4 ? '#ff8b2b' : '#ffd166'
+          );
+        }
       }
 
       // Check collision with Training Dummy

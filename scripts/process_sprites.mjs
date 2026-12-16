@@ -312,6 +312,46 @@ async function saveTightPng(buf, w, h, outPath, opts = {}) {
 /**
  * Pack an array of cleaned frame buffers into a single bottom-center aligned horizontal strip PNG.
  */
+async function saveCenteredStrip(frames, outPath) {
+  const trimmed = frames.map((f) => {
+    const bb = getAlphaBBox(f.data, f.width, f.height);
+    const pad = 2;
+    const x0 = Math.max(0, bb.x - pad);
+    const y0 = Math.max(0, bb.y - pad);
+    const x1 = Math.min(f.width, bb.x + bb.w + pad);
+    const y1 = Math.min(f.height, bb.y + bb.h + pad);
+    return cropRaw(f.data, f.width, x0, y0, x1 - x0, y1 - y0);
+  });
+
+  const cellW = Math.max(...trimmed.map((t) => t.width)) + 4;
+  const cellH = Math.max(...trimmed.map((t) => t.height)) + 4;
+  const stripW = cellW * trimmed.length;
+  const strip = Buffer.alloc(stripW * cellH * 4);
+
+  trimmed.forEach((t, idx) => {
+    // Align center-center inside each cell (ideal for flying rotating projectiles)
+    const ox = idx * cellW + Math.floor((cellW - t.width) / 2);
+    const oy = Math.floor((cellH - t.height) / 2);
+    for (let y = 0; y < t.height; y++) {
+      for (let x = 0; x < t.width; x++) {
+        const si = (y * t.width + x) * 4;
+        const di = ((oy + y) * stripW + (ox + x)) * 4;
+        strip[di] = t.data[si];
+        strip[di + 1] = t.data[si + 1];
+        strip[di + 2] = t.data[si + 2];
+        strip[di + 3] = t.data[si + 3];
+      }
+    }
+  });
+
+  ensureDir(path.dirname(outPath));
+  await sharp(strip, { raw: { width: stripW, height: cellH, channels: 4 } })
+    .png({ compressionLevel: 8 })
+    .toFile(outPath);
+
+  return { frames: trimmed.length, frameWidth: cellW, frameHeight: cellH, width: stripW, height: cellH };
+}
+
 async function saveAlignedStrip(frames, outPath) {
   const trimmed = frames.map((f) => {
     const bb = getAlphaBBox(f.data, f.width, f.height);
@@ -693,15 +733,17 @@ async function main() {
   const s1 = await loadRaw(path.join(SHEETS_DIR, '01_Herois_Inimigos_Itens_Base.png'));
 
   const heroStrips = [
-    { key: 'hero_idle', y0: 269, y1: 448, cells: [[57, 232], [236, 411], [416, 591], [595, 771]] },
-    { key: 'hero_walk', y0: 269, y1: 448, cells: [[819, 994], [998, 1174], [1178, 1353], [1357, 1533], [1537, 1713], [1717, 1892]] },
-    { key: 'hero_attack', y0: 509, y1: 691, cells: [[57, 232], [236, 411], [415, 591], [595, 771], [774, 950]] },
-    { key: 'hero_cannon', y0: 509, y1: 691, cells: [[998, 1171], [1175, 1347], [1352, 1525]] },
-    { key: 'hero_rage', y0: 509, y1: 691, cells: [[1572, 1745], [1749, 1923], [1927, 2101], [2105, 2278]] },
+    { key: 'hero_idle', y0: 269, y1: 448, scale: 1.0, cells: [[57, 232], [236, 411], [416, 591], [595, 771]] },
+    { key: 'hero_walk', y0: 269, y1: 448, scale: 1.0, cells: [[819, 994], [998, 1174], [1178, 1353], [1357, 1533], [1537, 1713], [1717, 1892]] },
+    { key: 'hero_attack', y0: 509, y1: 691, scale: 1.04, cells: [[57, 232], [236, 411], [415, 591], [595, 771], [774, 950]] },
+    { key: 'hero_cannon', y0: 509, y1: 691, scale: 1.0, cells: [[998, 1171], [1175, 1347], [1352, 1525]] },
+    { key: 'hero_rage', y0: 509, y1: 691, scale: 1.05, cells: [[1572, 1745], [1749, 1923], [1927, 2101], [2105, 2278]] },
   ];
 
   for (const strip of heroStrips) {
-    const frames = strip.cells.map(([cx0, cx1], fi) => {
+    const frames = [];
+    for (let fi = 0; fi < strip.cells.length; fi++) {
+      const [cx0, cx1] = strip.cells[fi];
       const cell = cleanSheet01Cell(s1.data, s1.width, cx0, cx1, strip.y0, strip.y1);
       // Clean crimson blood smears & red slash arcs on hero_attack into gleaming silver-steel wind trails
       if (strip.key === 'hero_attack') {
@@ -735,8 +777,21 @@ async function main() {
           }
         }
       }
-      return cell;
-    });
+      if (strip.scale !== 1.0) {
+        const scaledW = Math.round(cell.width * strip.scale);
+        const scaledH = Math.round(cell.height * strip.scale);
+        const resized = await sharp(cell.data, {
+          raw: { width: cell.width, height: cell.height, channels: 4 },
+        })
+          .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+          .ensureAlpha()
+          .raw()
+          .toBuffer();
+        frames.push({ data: resized, width: scaledW, height: scaledH });
+      } else {
+        frames.push(cell);
+      }
+    }
     const rel = `hero/${strip.key}.png`;
     const meta = await saveAlignedStrip(frames, path.join(OUT_DIR, rel));
     manifest[strip.key] = { src: `assets/${rel}`, ...meta };
@@ -1130,10 +1185,10 @@ async function main() {
       removeInteriorHoles: true,
     });
     keepMainObject(cleaned.data, cleaned.width, cleaned.height, 8);
-    // Uniform scale 0.577 makes standing Frame 4 ~176px tall (exact match to hero_idle/hero_attack!)
-    // while Frames 1-3 stay naturally low (~115px) hugging the ground!
-    const scaledW = Math.round(cleaned.width * 0.577);
-    const scaledH = Math.round(cleaned.height * 0.577);
+    // Uniform scale 0.56 matches Guts's exact body/head proportions in hero_idle (~150px standing height)
+    // while Frames 1-3 stay naturally low hugging the ground!
+    const scaledW = Math.round(cleaned.width * 0.56);
+    const scaledH = Math.round(cleaned.height * 0.56);
     const resized = await sharp(cleaned.data, {
       raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
     })
@@ -1168,8 +1223,9 @@ async function main() {
       removeInteriorHoles: true,
     });
     keepMainObject(cleaned.data, cleaned.width, cleaned.height, 8);
-    const scaledW = Math.round(cleaned.width * 0.52);
-    const scaledH = Math.round(cleaned.height * 0.52);
+    // Scale 0.46 matches Guts's exact body/head proportions in hero_idle (~32px head height)
+    const scaledW = Math.round(cleaned.width * 0.46);
+    const scaledH = Math.round(cleaned.height * 0.46);
     const resized = await sharp(cleaned.data, {
       raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
     })
@@ -1236,8 +1292,9 @@ async function main() {
       }
     }
 
-    const scaledW = Math.round(cleaned.width * 0.51);
-    const scaledH = Math.round(cleaned.height * 0.51);
+    // Scale 0.495 matches Guts's exact body/head proportions in hero_idle & hero_attack
+    const scaledW = Math.round(cleaned.width * 0.495);
+    const scaledH = Math.round(cleaned.height * 0.495);
     const resized = await sharp(cleaned.data, {
       raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
     })
@@ -1250,6 +1307,89 @@ async function main() {
   const comboMeta = await saveAlignedStrip(comboFrames, path.join(OUT_DIR, 'hero/hero_attack_combo.png'));
   manifest.hero_attack_combo = { src: 'assets/hero/hero_attack_combo.png', ...comboMeta };
   console.log(`  [OK] hero_attack_combo: ${comboMeta.frames}f ${comboMeta.frameWidth}x${comboMeta.frameHeight}`);
+
+  // -------------------------------------------------------
+  // 6E. SHEET 04G: Style-Matched 3-Frame Mechanical Wrist Cannon Strip for Guts
+  // -------------------------------------------------------
+  const s4gPath = path.join(SHEETS_DIR, '04G_Espadachim_Canhao.jpg');
+  if (fs.existsSync(s4gPath)) {
+    const s4g = await loadRaw(s4gPath);
+    const cannonCrops = [
+      // Frame 0: Aim & Trigger Cord Pull
+      { rx: 14, ry: 140, rw: 400, rh: 490, maskRects: [] },
+      // Frame 1: Explosive Wrist-Cannon Blast (mask out bottom-right corner where Frame 2's cape begins)
+      { rx: 406, ry: 160, rw: 576, rh: 470, maskRects: [[496, 235, 80, 235]] },
+      // Frame 2: Heavy Recoil & Smoking Wrist-Cannon Barrel (mask out top-left flame tip from Frame 1)
+      { rx: 896, ry: 145, rw: 432, rh: 485, maskRects: [[0, 0, 90, 235]] },
+    ];
+    const cannonFrames = [];
+    for (const cfg of cannonCrops) {
+      const cleaned = cleanWhiteBgRegion(s4g.data, s4g.width, cfg.rx, cfg.ry, cfg.rw, cfg.rh, {
+        bgThresh: 234,
+        holeThresh: 244,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      for (const [mx, my, mw, mh] of cfg.maskRects) {
+        for (let y = my; y < Math.min(cleaned.height, my + mh); y++) {
+          for (let x = mx; x < Math.min(cleaned.width, mx + mw); x++) {
+            cleaned.data[(y * cleaned.width + x) * 4 + 3] = 0;
+          }
+        }
+      }
+      keepMainObject(cleaned.data, cleaned.width, cleaned.height, 20);
+      // Scale 0.352 matches Guts's exact body/head proportions in hero_idle (~150px standing height, ~32px head)
+      const scaledW = Math.round(cleaned.width * 0.352);
+      const scaledH = Math.round(cleaned.height * 0.352);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      cannonFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const cannonMeta = await saveAlignedStrip(cannonFrames, path.join(OUT_DIR, 'hero/hero_cannon.png'));
+    manifest.hero_cannon = { src: 'assets/hero/hero_cannon.png', ...cannonMeta };
+    console.log(`  [OK] hero_cannon (04G): ${cannonMeta.frames}f ${cannonMeta.frameWidth}x${cannonMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
+  // 6F. SHEET 04H: Dedicated 3-Frame Cast-Iron Hand-Cannonball Projectile Strip
+  // -------------------------------------------------------
+  const s4hPath = path.join(SHEETS_DIR, '04H_Bala_Canhao.jpg');
+  if (fs.existsSync(s4hPath)) {
+    const s4h = await loadRaw(s4hPath);
+    const ballCrops = [
+      [12, 210, 420, 320],
+      [438, 210, 434, 320],
+      [874, 210, 456, 320],
+    ];
+    const ballFrames = [];
+    for (const [rx, ry, rw, rh] of ballCrops) {
+      const cleaned = cleanWhiteBgRegion(s4h.data, s4h.width, rx, ry, rw, rh, {
+        bgThresh: 236,
+        holeThresh: 248,
+        minHoleArea: 40,
+        removeInteriorHoles: false,
+      });
+      keepMainObject(cleaned.data, cleaned.width, cleaned.height, 26);
+      const scaledW = Math.round(cleaned.width * 0.34);
+      const scaledH = Math.round(cleaned.height * 0.34);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      ballFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const ballMeta = await saveCenteredStrip(ballFrames, path.join(OUT_DIR, 'vfx/bala_canhao.png'));
+    manifest.vfx_bala_canhao = { src: 'assets/vfx/bala_canhao.png', ...ballMeta };
+    console.log(`  [OK] vfx_bala_canhao (04H): ${ballMeta.frames}f ${ballMeta.frameWidth}x${ballMeta.frameHeight}`);
+  }
 
   // -------------------------------------------------------
   // 7. Copy clean Weapon Evolutions, Drops, Shadows & Midland Map

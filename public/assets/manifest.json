@@ -18,26 +18,26 @@
   "hero_attack": {
     "src": "assets/hero/hero_attack.png",
     "frames": 5,
-    "frameWidth": 174,
-    "frameHeight": 176,
-    "width": 870,
-    "height": 176
+    "frameWidth": 181,
+    "frameHeight": 184,
+    "width": 905,
+    "height": 184
   },
   "hero_cannon": {
     "src": "assets/hero/hero_cannon.png",
     "frames": 3,
-    "frameWidth": 157,
-    "frameHeight": 152,
-    "width": 471,
-    "height": 152
+    "frameWidth": 206,
+    "frameHeight": 165,
+    "width": 618,
+    "height": 165
   },
   "hero_rage": {
     "src": "assets/hero/hero_rage.png",
     "frames": 4,
-    "frameWidth": 163,
-    "frameHeight": 157,
-    "width": 652,
-    "height": 157
+    "frameWidth": 172,
+    "frameHeight": 165,
+    "width": 688,
+    "height": 165
   },
   "vfx_corte_sangue": {
     "src": "assets/vfx/corte_sangue.png",
@@ -296,26 +296,34 @@
   "hero_roll": {
     "src": "assets/hero/hero_roll.png",
     "frames": 4,
-    "frameWidth": 200,
-    "frameHeight": 185,
-    "width": 800,
-    "height": 185
+    "frameWidth": 194,
+    "frameHeight": 181,
+    "width": 776,
+    "height": 181
   },
   "hero_run": {
     "src": "assets/hero/hero_run.png",
     "frames": 6,
-    "frameWidth": 200,
-    "frameHeight": 186,
-    "width": 1200,
-    "height": 186
+    "frameWidth": 179,
+    "frameHeight": 166,
+    "width": 1074,
+    "height": 166
   },
   "hero_attack_combo": {
     "src": "assets/hero/hero_attack_combo.png",
     "frames": 6,
-    "frameWidth": 226,
-    "frameHeight": 189,
-    "width": 1356,
-    "height": 189
+    "frameWidth": 220,
+    "frameHeight": 183,
+    "width": 1320,
+    "height": 183
+  },
+  "vfx_bala_canhao": {
+    "src": "assets/vfx/bala_canhao.png",
+    "frames": 3,
+    "frameWidth": 149,
+    "frameHeight": 80,
+    "width": 447,
+    "height": 80
   },
   "icon_espada_ferro": {
     "src": "assets/icons/espada_ferro.png",

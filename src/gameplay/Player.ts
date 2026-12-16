@@ -740,18 +740,26 @@ export class Player {
         }
       }
     } else if (this.animState === 'cannon') {
-      key = 'hero_cannon';
       const ct = Math.min(0.999, this.animTimer / Math.max(0.01, this.cannonDuration));
-      if (ct < 0.28) {
-        frame = 2;
-        extraScaleX = 1.06;
-        extraScaleY = 0.95;
-      } else if (ct < 0.64) {
-        frame = 1;
-        extraScaleX = 1.02;
-        extraScaleY = 0.98;
+      const isNewWristCannon = (assets.get('hero_cannon')?.frameWidth ?? 0) > 180;
+      if (isNewWristCannon) {
+        key = 'hero_cannon';
+        // Canonical 3-frame sequence (04G): 0 = Aim & Cord Pull -> 1 = Explosive Wrist Blast -> 2 = Smoking Recoil
+        if (ct < 0.14) {
+          frame = 0;
+        } else if (ct < 0.52) {
+          frame = 1;
+          extraScaleX = 1.05;
+          extraScaleY = 0.96;
+        } else {
+          frame = 2;
+          extraScaleX = 1.01;
+          extraScaleY = 0.99;
+        }
       } else {
-        frame = 0;
+        // Render REAL Guts (never the mismatched silver-knight bazooka sprite!) firing his mechanical left wrist cannon
+        this.renderGutsWristCannon(ctx, assets, ct, time);
+        return;
       }
     } else if (this.rageActiveTimer > 0 && this.animState === 'rage') {
       key = 'hero_rage';
@@ -779,12 +787,192 @@ export class Player {
       flipX: this.facingLeft,
       tint: this.rageActiveTimer > 0 ? '#cc1822' : undefined,
       whiteFlash:
-        this.animState === 'cannon' && frame === 2
-          ? 0.25
+        this.animState === 'cannon' && frame === 1
+          ? 0.22
           : this.rageActiveTimer > 0
             ? 0.18 + Math.sin(time * 16) * 0.08
             : 0,
     });
+  }
+
+  /**
+   * Renders REAL Guts (using his authentic Black Swordsman sprite with tattered black cape & Dragon Slayer)
+   * braced in a heavy recoil stance firing the hidden iron cannon in his mechanical left forearm.
+   */
+  private renderGutsWristCannon(
+    ctx: CanvasRenderingContext2D,
+    assets: AssetManager,
+    ct: number,
+    time: number
+  ): void {
+    const dir = this.facingLeft ? -1 : 1;
+    const isBlasting = ct < 0.34;
+    const isBlackfire = this.equipped.cannon?.templateId === 'blackfire_cannon';
+
+    // Recoil lean-back & squash on blast
+    const kick =
+      ct < 0.14
+        ? (ct / 0.14) * 1.0
+        : Math.max(0, 1 - (ct - 0.14) / 0.65);
+    const leanRot = -dir * kick * 0.11;
+    const scaleX = 0.72 * (1 + kick * 0.06);
+    const scaleY = 0.72 * (1 - kick * 0.05);
+
+    // Draw real Guts body (bloodied frame if HP < 35%, otherwise clean iconic Guts)
+    const bodyFrame = this.hp < this.maxHp * 0.35 ? 3 : 0;
+    assets.drawBottomCenter(ctx, 'hero_idle', this.x, this.y, {
+      frame: bodyFrame,
+      scaleX,
+      scaleY,
+      flipX: this.facingLeft,
+      rotation: leanRot,
+      tint: this.rageActiveTimer > 0 ? '#cc1822' : isBlasting ? '#ffbb66' : undefined,
+      whiteFlash: isBlasting ? 0.18 * (1 - ct / 0.34) : this.rageActiveTimer > 0 ? 0.18 + Math.sin(time * 16) * 0.08 : 0,
+    });
+
+    // Anchor mechanical iron forearm cannon at Guts's left shoulder
+    const shoulderX = Math.round(this.x + dir * 10 - dir * kick * 4);
+    const shoulderY = Math.round(this.y - 68);
+
+    // Clamp visual arm pitch slightly around horizontal facing direction so it always looks natural in 2.5D
+    let relAngle = this.aimAngle - (this.facingLeft ? Math.PI : 0);
+    while (relAngle > Math.PI) relAngle -= Math.PI * 2;
+    while (relAngle < -Math.PI) relAngle += Math.PI * 2;
+    const clampedPitch = Math.max(-0.55, Math.min(0.55, relAngle));
+    const armAngle = (this.facingLeft ? Math.PI : 0) + clampedPitch - dir * kick * 0.16;
+
+    ctx.save();
+    ctx.translate(shoulderX, shoulderY);
+    ctx.rotate(armAngle);
+    if (this.facingLeft) {
+      ctx.scale(1, -1);
+    }
+
+    const barrelLen = 30;
+    const recoilShift = -kick * 5;
+
+    // 1) Hinged mechanical iron fist folded downward below the open cannon muzzle (Berserk canon!)
+    ctx.fillStyle = '#4b525c';
+    ctx.strokeStyle = '#0d0e11';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(barrelLen + recoilShift - 7, 4, 11, 12, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Knuckle ridge lines on hinged iron hand
+    ctx.strokeStyle = '#20242b';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(barrelLen + recoilShift - 4, 9);
+    ctx.lineTo(barrelLen + recoilShift + 2, 9);
+    ctx.stroke();
+
+    // 2) Heavy dark cast-iron wrist cannon barrel with metallic shading & black ink outline
+    const ironGrad = ctx.createLinearGradient(0, -7, 0, 7);
+    ironGrad.addColorStop(0, '#8d96a3');
+    ironGrad.addColorStop(0.4, '#4e5560');
+    ironGrad.addColorStop(1, '#23272e');
+    ctx.fillStyle = ironGrad;
+    ctx.strokeStyle = '#0d0e11';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(recoilShift - 2, -7, barrelLen + 4, 13, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Barrel reinforcement bands
+    ctx.strokeStyle = '#1b1e24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(recoilShift + 10, -7);
+    ctx.lineTo(recoilShift + 10, 6);
+    ctx.moveTo(recoilShift + 21, -7);
+    ctx.lineTo(recoilShift + 21, 6);
+    ctx.stroke();
+
+    // Open muzzle rim & glowing hot bore
+    const muzzleX = recoilShift + barrelLen + 2;
+    ctx.fillStyle = isBlasting
+      ? isBlackfire
+        ? '#f2a6ff'
+        : '#fff1a6'
+      : isBlackfire
+        ? '#9d2ec9'
+        : '#c94318';
+    ctx.strokeStyle = '#0d0e11';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(muzzleX, -0.5, 3.2, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 3) Explosive Gunpowder Muzzle Blast & Expanding Comic Smoke Ring during peak firing frames
+    if (isBlasting) {
+      const bt = ct / 0.34;
+      const blastScale = 1.15 - bt * 0.45;
+      const alpha = 1 - bt * 0.65;
+
+      // Dark-outlined comic smoke ring around barrel mouth
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      const ringR = 11 + bt * 15;
+      ctx.strokeStyle = '#484a50';
+      ctx.lineWidth = 6 * (1 - bt * 0.5);
+      ctx.beginPath();
+      ctx.ellipse(muzzleX + 4, -0.5, ringR * 0.45, ringR, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Fiery jagged gunpowder flame burst
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const flameLen = (48 + Math.sin(time * 60) * 6) * blastScale;
+      const fGrad = ctx.createLinearGradient(muzzleX, 0, muzzleX + flameLen, 0);
+      if (isBlackfire) {
+        fGrad.addColorStop(0, '#ffffff');
+        fGrad.addColorStop(0.3, '#e36eff');
+        fGrad.addColorStop(0.75, '#7c12a8');
+        fGrad.addColorStop(1, 'rgba(60, 8, 90, 0)');
+      } else {
+        fGrad.addColorStop(0, '#ffffff');
+        fGrad.addColorStop(0.3, '#ffcf48');
+        fGrad.addColorStop(0.75, '#e64912');
+        fGrad.addColorStop(1, 'rgba(160, 24, 6, 0)');
+      }
+      ctx.fillStyle = fGrad;
+      ctx.beginPath();
+      ctx.moveTo(muzzleX, -5);
+      ctx.lineTo(muzzleX + flameLen * 0.45, -17 * blastScale);
+      ctx.lineTo(muzzleX + flameLen * 0.36, -6 * blastScale);
+      ctx.lineTo(muzzleX + flameLen, -0.5);
+      ctx.lineTo(muzzleX + flameLen * 0.36, 6 * blastScale);
+      ctx.lineTo(muzzleX + flameLen * 0.45, 16 * blastScale);
+      ctx.lineTo(muzzleX, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else {
+      // 4) Hot curling gray smoke wisp rising from the barrel during recoil recovery
+      const st = (ct - 0.34) / 0.66;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (1 - st) * 0.65);
+      ctx.strokeStyle = isBlackfire ? '#7a4a8c' : '#8f949c';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(muzzleX + 2, -2);
+      ctx.quadraticCurveTo(
+        muzzleX + 8 + Math.sin(time * 10) * 3,
+        -14 - st * 10,
+        muzzleX + 3,
+        -24 - st * 14
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
   }
 
   save(): void {
