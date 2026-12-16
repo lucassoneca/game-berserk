@@ -39,6 +39,9 @@ export class InputManager {
 
     window.addEventListener('keydown', (e) => {
       const code = e.code;
+      if (code === 'Tab') {
+        e.preventDefault();
+      }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
         if (!this.uiBlocksInput) e.preventDefault();
       }

@@ -252,7 +252,9 @@ export class ParticleVFXSystem {
         }
       }
 
-      ctx.font = `700 ${ft.size}px Cinzel, Georgia, serif`;
+      ctx.font = ft.isCrit
+        ? `400 ${ft.size}px Marcellus, Georgia, serif`
+        : `700 ${ft.size}px Inter, "Segoe UI", Arial, sans-serif`;
       ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
       ctx.strokeText(ft.text, 0, 0);

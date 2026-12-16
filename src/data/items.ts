@@ -81,7 +81,7 @@ export const LORE_ITEMS: Record<ItemId, LoreItemDef> = {
     iconByLevel: ['icon_pingente_marca', 'drop_marca_sacrificio'],
     lore: 'O estigma dos marcados pela Eclipse. Atrai espíritos malignos e apóstolos na escuridão, fazendo o portador sangrar sem descanso.',
     functionText:
-      'Concede +20% de Dano Geral e +40% de ganho de EXP. Nas futuras fases de combate, aumenta o surgimento de inimigos em +25%.',
+      'Concede +20% de Dano Geral e +35% de Ouro coletado de baús e carrinhos. Nas futuras fases de combate, atrai inimigos mais perigosos.',
     provider: 'chest',
   },
   crossbow_knives: {

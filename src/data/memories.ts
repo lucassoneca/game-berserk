@@ -16,7 +16,6 @@ export interface MemoryFragmentDef {
   mentalResistBonus: number; // fraction of sanity drain reduction, e.g. 0.1 = 10%
   safeRageBonusSec: number;
   isEligible: (ctx: {
-    level: number;
     openedChests: Set<string>;
     cascaBlessing: boolean;
     defeatedBosses: Set<string>;
@@ -45,13 +44,13 @@ export const MEMORY_FRAGMENTS: MemoryFragmentDef[] = [
     era: 'Era de Ouro • Memória de Casca',
     quote:
       '“Pela primeira vez, o peso da espada pareceu desaparecer quando ela segurou minhas mãos feridas.”',
-    unlockHint: 'Jure a Promessa da Caverna com Casca ou alcance o Nível 2.',
+    unlockHint: 'Jure a Promessa da Caverna com Casca ou abra pelo menos 1 baú no vale.',
     bonusText: '+15 Sanidade Máx. • +15 Vida Máx.',
     maxSanityBonus: 15,
     maxHpBonus: 15,
     mentalResistBonus: 0,
     safeRageBonusSec: 0,
-    isEligible: ({ level, cascaBlessing }) => cascaBlessing || level >= 2,
+    isEligible: ({ openedChests, cascaBlessing }) => cascaBlessing || openedChests.size >= 1,
   },
   {
     id: 'hill_of_swords',

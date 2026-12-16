@@ -516,6 +516,165 @@ function cleanWhiteBgRegion(srcData, srcW, x, y, w, h, opts = {}) {
   return crop;
 }
 
+/**
+ * Compute Manhattan/BFS distance (0..maxDist) of each opaque pixel from the nearest transparent pixel,
+ * then un-premultiply white background matte and apply a smooth alpha feather on soft-fade ground skirts.
+ * Eliminates the pale white/beige rim left when white-BG painted buildings sit on dark ground.
+ */
+function defringeWhiteMatte(buf, w, h, opts = {}) {
+  const {
+    skirtStartYRatio = 0.48,
+    skirtFeatherPx = 10,
+    edgeUnmattePx = 2,
+    paleTrimThresh = 205,
+  } = opts;
+
+  // Step 1 (optional): trim outer connected pale-beige fade pixels ONLY in the lower ground skirt
+  if (skirtFeatherPx > 0 && paleTrimThresh < 255) {
+    const startY = Math.floor(h * skirtStartYRatio);
+    const vis = new Uint8Array(w * h);
+    const q = new Int32Array(w * h);
+    let qh = 0;
+    let qt = 0;
+    // Seed from transparent pixels adjacent to opaque pixels in the lower skirt
+    for (let y = startY; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        if (buf[p * 4 + 3] === 0) {
+          vis[p] = 1;
+          q[qt++] = p;
+        }
+      }
+    }
+    while (qh < qt) {
+      const cur = q[qh++];
+      const x = cur % w;
+      const y = (cur - x) / w;
+      const nbs = [
+        x > 0 ? cur - 1 : -1,
+        x < w - 1 ? cur + 1 : -1,
+        y > startY ? cur - w : -1,
+        y < h - 1 ? cur + w : -1,
+      ];
+      for (const np of nbs) {
+        if (np < 0 || vis[np]) continue;
+        const i = np * 4;
+        if (buf[i + 3] === 0) continue;
+        const r = buf[i], g = buf[i + 1], b = buf[i + 2];
+        const minC = Math.min(r, g, b);
+        const maxC = Math.max(r, g, b);
+        // Very pale beige/off-white faded dirt painted over white BG (not dark ink outlines)
+        if (minC >= paleTrimThresh && maxC - minC < 36) {
+          buf[i + 3] = 0;
+          vis[np] = 1;
+          q[qt++] = np;
+        }
+      }
+    }
+  }
+
+  // Step 2: BFS distance field from transparent pixels up to maxDist
+  const maxDist = Math.max(edgeUnmattePx, skirtFeatherPx) + 2;
+  const dist = new Uint8Array(w * h);
+  dist.fill(255);
+  const q = new Int32Array(w * h);
+  let qh = 0;
+  let qt = 0;
+
+  for (let p = 0; p < w * h; p++) {
+    if (buf[p * 4 + 3] < 20) {
+      dist[p] = 0;
+      q[qt++] = p;
+    }
+  }
+  while (qh < qt) {
+    const cur = q[qh++];
+    const d = dist[cur];
+    if (d >= maxDist) continue;
+    const x = cur % w;
+    const y = (cur - x) / w;
+    const nd = d + 1;
+    if (x > 0 && dist[cur - 1] > nd) { dist[cur - 1] = nd; q[qt++] = cur - 1; }
+    if (x < w - 1 && dist[cur + 1] > nd) { dist[cur + 1] = nd; q[qt++] = cur + 1; }
+    if (y > 0 && dist[cur - w] > nd) { dist[cur - w] = nd; q[qt++] = cur - w; }
+    if (y < h - 1 && dist[cur + w] > nd) { dist[cur + w] = nd; q[qt++] = cur + w; }
+  }
+
+  // Step 3: Un-premultiply white matte on outer edge pixels & smoothly feather ground skirt
+  const skirtY = Math.floor(h * skirtStartYRatio);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      const d = dist[p];
+      if (d === 0 || d > maxDist) continue;
+      const i = p * 4;
+      const a0 = buf[i + 3];
+      if (a0 === 0) continue;
+
+      let r = buf[i];
+      let g = buf[i + 1];
+      let b = buf[i + 2];
+      const luma = (r + g + b) / 3;
+      const inSkirt = skirtFeatherPx > 0 && y >= skirtY;
+
+      // Un-matte bright white-blended halo pixels on the outer 1-2px (all around) or outer skirt
+      if (d <= edgeUnmattePx && luma > 135) {
+        const estA = Math.max(0.18, Math.min(1, (255 - luma) / 140));
+        r = Math.max(0, Math.min(255, Math.round((r - (1 - estA) * 255) / estA)));
+        g = Math.max(0, Math.min(255, Math.round((g - (1 - estA) * 255) / estA)));
+        b = Math.max(0, Math.min(255, Math.round((b - (1 - estA) * 255) / estA)));
+        buf[i] = r;
+        buf[i + 1] = g;
+        buf[i + 2] = b;
+        buf[i + 3] = Math.round(a0 * estA);
+      }
+
+      // Smooth fade-out on soft dirt ground skirt so the building melts seamlessly into the ground
+      if (inSkirt && d <= skirtFeatherPx) {
+        const t = (d - 0.5) / skirtFeatherPx;
+        const smooth = t * t * (3 - 2 * t); // smoothstep 0..1
+        // Also gently un-matte pale dirt pixels inside the fade band
+        if (luma > 145) {
+          const factor = Math.max(0.35, smooth);
+          buf[i] = Math.max(0, Math.min(255, Math.round((buf[i] - (1 - factor) * 245) / factor)));
+          buf[i + 1] = Math.max(0, Math.min(255, Math.round((buf[i + 1] - (1 - factor) * 245) / factor)));
+          buf[i + 2] = Math.max(0, Math.min(255, Math.round((buf[i + 2] - (1 - factor) * 245) / factor)));
+        }
+        buf[i + 3] = Math.round(Math.min(buf[i + 3], a0 * smooth));
+      }
+    }
+  }
+}
+
+/**
+ * Make a square RGBA raw texture 100% seamlessly tileable by blending a soft toroidal mirror band
+ * across the horizontal and vertical wrap seams (removes subtle brightness jumps between tile repeats).
+ */
+function makeSeamlessTile(buf, w, h, blendPx = 36) {
+  const src = Buffer.from(buf);
+  // Shift by (w/2, h/2) so original edges move to center, then smooth-blend the center cross with original
+  const out = Buffer.from(src);
+  for (let y = 0; y < h; y++) {
+    const dy = Math.min(y, h - 1 - y);
+    const wy = dy < blendPx ? 0.5 * (1 - Math.cos((Math.PI * dy) / blendPx)) : 1;
+    for (let x = 0; x < w; x++) {
+      const dx = Math.min(x, w - 1 - x);
+      const wx = dx < blendPx ? 0.5 * (1 - Math.cos((Math.PI * dx) / blendPx)) : 1;
+      const weight = wx * wy;
+      if (weight >= 0.999) continue;
+      const sx = (x + (w >> 1)) % w;
+      const sy = (y + (h >> 1)) % h;
+      const di = (y * w + x) * 4;
+      const si = (sy * w + sx) * 4;
+      out[di] = Math.round(src[di] * weight + src[si] * (1 - weight));
+      out[di + 1] = Math.round(src[di + 1] * weight + src[si + 1] * (1 - weight));
+      out[di + 2] = Math.round(src[di + 2] * weight + src[si + 2] * (1 - weight));
+      out[di + 3] = 255;
+    }
+  }
+  return out;
+}
+
 async function copyFileSafe(src, dst) {
   ensureDir(path.dirname(dst));
   fs.copyFileSync(src, dst);
@@ -542,7 +701,42 @@ async function main() {
   ];
 
   for (const strip of heroStrips) {
-    const frames = strip.cells.map(([cx0, cx1]) => cleanSheet01Cell(s1.data, s1.width, cx0, cx1, strip.y0, strip.y1));
+    const frames = strip.cells.map(([cx0, cx1], fi) => {
+      const cell = cleanSheet01Cell(s1.data, s1.width, cx0, cx1, strip.y0, strip.y1);
+      // Clean crimson blood smears & red slash arcs on hero_attack into gleaming silver-steel wind trails
+      if (strip.key === 'hero_attack') {
+        const cw = cell.width;
+        const ch = cell.height;
+        for (let y = 0; y < ch; y++) {
+          for (let x = 0; x < cw; x++) {
+            const i = (y * cw + x) * 4;
+            if (cell.data[i + 3] < 20) continue;
+            // On frames 0-1, only clean blade blood smears on the left/upper blade;
+            // on frames 2-4, clean the huge crimson slash arcs & blade on right/top/bottom
+            const inSlashOrBlade =
+              fi <= 1
+                ? x < cw * 0.45 && y < ch * 0.55
+                : x > cw * 0.62 || y < ch * 0.25 || y > ch * 0.68;
+            if (!inSlashOrBlade) continue;
+            const r = cell.data[i];
+            const g = cell.data[i + 1];
+            const b = cell.data[i + 2];
+            const isCrimson =
+              r > 52 && r - g >= 16 && r - b >= 18 && Math.abs(g - b) <= 22 && g < r * 0.82;
+            const isPalePink =
+              r > 150 && r - g >= 10 && r - b >= 10 && Math.abs(g - b) <= 20;
+            if (isCrimson || isPalePink) {
+              const boost = isPalePink ? 18 : r > 125 ? 46 : 30;
+              const steel = Math.min(246, Math.round(r * 0.66 + g * 0.36 + boost));
+              cell.data[i] = Math.round(steel * 0.92);
+              cell.data[i + 1] = Math.round(steel * 0.96);
+              cell.data[i + 2] = steel;
+            }
+          }
+        }
+      }
+      return cell;
+    });
     const rel = `hero/${strip.key}.png`;
     const meta = await saveAlignedStrip(frames, path.join(OUT_DIR, rel));
     manifest[strip.key] = { src: `assets/${rel}`, ...meta };
@@ -741,15 +935,22 @@ async function main() {
   manifest.tile_grama_vale = { src: 'assets/tiles/tile_grama_vale.png', width: gramaInfo.width, height: gramaInfo.height };
   console.log(`  [OK] tile_grama_vale: ${gramaInfo.width}x${gramaInfo.height}`);
 
-  // 3) Dirt Path tile (extract single seamless 512x512 quadrant from 1024x1024 2x2 sheet, subtly mellowed to sit flat)
+  // 3) Dirt Path tile (extract single 1x1 quadrant, make 100% seamlessly tileable across wrap borders)
   const dirtMeta = await sharp(dirtSrcPath).metadata();
   const qW = Math.floor((dirtMeta.width ?? 1024) / 2);
   const qH = Math.floor((dirtMeta.height ?? 1024) / 2);
   const dirtOut = path.join(OUT_DIR, 'tiles/tile_terra_trilha.png');
-  const dirtInfo = await sharp(dirtSrcPath)
+  const dirtRaw = await sharp(dirtSrcPath)
     .extract({ left: 0, top: 0, width: qW, height: qH })
     .resize(384, 384, { kernel: 'lanczos3' })
     .modulate({ brightness: 0.86, saturation: 0.88 })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const seamlessDirt = makeSeamlessTile(dirtRaw.data, dirtRaw.info.width, dirtRaw.info.height, 44);
+  const dirtInfo = await sharp(seamlessDirt, {
+    raw: { width: dirtRaw.info.width, height: dirtRaw.info.height, channels: 4 },
+  })
     .png({ compressionLevel: 8 })
     .toFile(dirtOut);
   manifest.tile_terra_trilha = { src: 'assets/tiles/tile_terra_trilha.png', width: dirtInfo.width, height: dirtInfo.height };
@@ -837,11 +1038,18 @@ async function main() {
     { key: 'poi_penhasco_rocha', x: 835, y: 430, w: 410, h: 395, maxW: 310 },
   ];
   for (const p of pois) {
+    const isBridge = p.key === 'poi_ponte_madeira';
     const c = cleanWhiteBgRegion(s4b.data, s4b.width, p.x, p.y, p.w, p.h, {
-      bgThresh: 236,
-      holeThresh: 245,
-      minHoleArea: 22,
+      bgThresh: 234,
+      holeThresh: isBridge ? 228 : 244,
+      minHoleArea: isBridge ? 4 : 22,
       softSmokeTop: !!p.softSmokeTop,
+    });
+    defringeWhiteMatte(c.data, c.width, c.height, {
+      skirtStartYRatio: isBridge ? 0.35 : 0.62,
+      skirtFeatherPx: isBridge ? 7 : 4,
+      edgeUnmattePx: 2,
+      paleTrimThresh: isBridge ? 196 : 218,
     });
     const rel = `pois/${p.key}.png`;
     const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxWidth: p.maxW });
@@ -854,10 +1062,10 @@ async function main() {
   // -------------------------------------------------------
   const villageDir = path.join(SHEETS_DIR, 'village_berserk');
   const villagePois = [
-    { key: 'poi_casa_forja_godo', dir: mangaDir, file: 'poi_casa_forja_godo_manga.jpg', maxW: 580, softSmokeTop: true, bgThresh: 235, holeThresh: 245 },
-    { key: 'poi_entrada_caverna', dir: mangaDir, file: 'poi_caverna_elfos_manga.jpg', maxW: 520, softSmokeTop: false, bgThresh: 236, holeThresh: 245 },
-    { key: 'poi_oficina_rickert', dir: villageDir, file: 'poi_oficina_rickert.jpg', maxW: 560, softSmokeTop: true, bgThresh: 236, holeThresh: 244 },
-    { key: 'poi_chale_erica', dir: villageDir, file: 'poi_chale_erica.jpg', maxW: 520, softSmokeTop: false, bgThresh: 224, holeThresh: 242 },
+    { key: 'poi_casa_forja_godo', dir: mangaDir, file: 'poi_casa_forja_godo_manga.jpg', maxW: 580, softSmokeTop: true, bgThresh: 235, holeThresh: 245, skirtFeatherPx: 3, paleTrimThresh: 222 },
+    { key: 'poi_entrada_caverna', dir: mangaDir, file: 'poi_caverna_elfos_manga.jpg', maxW: 520, softSmokeTop: false, bgThresh: 236, holeThresh: 245, skirtFeatherPx: 3, paleTrimThresh: 222 },
+    { key: 'poi_oficina_rickert', dir: villageDir, file: 'poi_oficina_rickert.jpg', maxW: 560, softSmokeTop: true, bgThresh: 230, holeThresh: 242, skirtFeatherPx: 18, paleTrimThresh: 188 },
+    { key: 'poi_chale_erica', dir: villageDir, file: 'poi_chale_erica.jpg', maxW: 520, softSmokeTop: false, bgThresh: 222, holeThresh: 240, skirtFeatherPx: 18, paleTrimThresh: 188 },
   ];
   for (const vp of villagePois) {
     const rawPoi = await loadRaw(path.join(vp.dir, vp.file));
@@ -869,6 +1077,12 @@ async function main() {
       removeInteriorHoles: true,
     });
     keepMainObject(c.data, c.width, c.height, 14);
+    defringeWhiteMatte(c.data, c.width, c.height, {
+      skirtStartYRatio: 0.48,
+      skirtFeatherPx: vp.skirtFeatherPx,
+      edgeUnmattePx: 3,
+      paleTrimThresh: vp.paleTrimThresh,
+    });
     const rel = `pois/${vp.key}.png`;
     const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxWidth: vp.maxW });
     manifest[vp.key] = { src: `assets/${rel}`, ...meta };

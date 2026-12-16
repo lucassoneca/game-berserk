@@ -240,8 +240,8 @@
   },
   "poi_cemiterio_espadas": {
     "src": "assets/pois/poi_cemiterio_espadas.png",
-    "width": 336,
-    "height": 334
+    "width": 334,
+    "height": 333
   },
   "poi_bigorna_bancada": {
     "src": "assets/pois/poi_bigorna_bancada.png",
@@ -251,12 +251,12 @@
   "poi_ponte_madeira": {
     "src": "assets/pois/poi_ponte_madeira.png",
     "width": 320,
-    "height": 231
+    "height": 232
   },
   "poi_penhasco_rocha": {
     "src": "assets/pois/poi_penhasco_rocha.png",
     "width": 310,
-    "height": 246
+    "height": 247
   },
   "poi_casa_forja_godo": {
     "src": "assets/pois/poi_casa_forja_godo.png",
@@ -276,7 +276,7 @@
   "poi_chale_erica": {
     "src": "assets/pois/poi_chale_erica.png",
     "width": 520,
-    "height": 467
+    "height": 470
   },
   "icon_po_de_elfo": {
     "src": "assets/icons/icon_po_de_elfo.png",

@@ -1,4 +1,11 @@
 import './styles.css';
+import {
+  AmmoPackDef,
+  GearItem,
+  RARITY_LABELS,
+  generateMerchantStock,
+  rollRandomLootGear,
+} from './data/equipment';
 import { ItemId, getItemStageName } from './data/items';
 import { MEMORY_MAP, MemoryId } from './data/memories';
 import { AssetManager } from './engine/AssetManager';
@@ -10,8 +17,9 @@ import { ParticleVFXSystem } from './gameplay/ParticleVFX';
 import { PassiveNpcEntity, createPassiveNpcs } from './gameplay/PassiveNPC';
 import { Player } from './gameplay/Player';
 import { HudManager } from './ui/HudRenderer';
-import { NpcDialogModal } from './ui/NpcDialogModal';
-import { WorldMapModal } from './ui/WorldMapModal';
+import { InventoryModal } from './ui/InventoryModal';
+import { MerchantStockState, NpcDialogModal } from './ui/NpcDialogModal';
+import { BRAND_SVG, WorldMapModal } from './ui/WorldMapModal';
 import { ForgeMap } from './world/ForgeMap';
 import { WorldInteractables } from './world/Interactables';
 
@@ -44,6 +52,11 @@ class BerserkSafeZoneGame {
   private hud!: HudManager;
   private worldMapModal!: WorldMapModal;
   private dialogModal!: NpcDialogModal;
+  private inventoryModal!: InventoryModal;
+  private merchantStock: MerchantStockState = {
+    godo: generateMerchantStock('godo'),
+    rickert: generateMerchantStock('rickert'),
+  };
 
   private time = 0;
   private lastFrameMs = 0;
@@ -67,9 +80,11 @@ class BerserkSafeZoneGame {
     const loader = document.createElement('div');
     loader.className = 'loading-screen';
     loader.innerHTML = `
-      <div class="loading-title">BERSERK 2.5D — CASA DO FERREIRO</div>
+      <div class="loading-sigil">${BRAND_SVG.replace('width="26" height="36"', 'width="54" height="72"')}</div>
+      <div class="loading-title">BERSERK</div>
+      <div class="loading-sub">Vale da Mina de Godo • Antiga Terra das Fadas</div>
       <div class="loading-bar-wrap"><div class="loading-bar-fill" id="load-fill"></div></div>
-      <div id="load-text" style="color:#9e9688;font-size:15px;">Acendendo a forja de Godo...</div>
+      <div id="load-text" class="loading-status">Acendendo a forja de Godo...</div>
     `;
     this.uiRoot.appendChild(loader);
 
@@ -97,6 +112,7 @@ class BerserkSafeZoneGame {
 
     this.hud = new HudManager(this.uiRoot, this.assets, {
       onOpenWorldMap: () => this.openMidlandMap(false),
+      onOpenInventory: () => this.toggleInventory(),
       onToggleMute: () => {
         this.audio.unlock();
         return this.audio.toggleMute();
@@ -112,6 +128,7 @@ class BerserkSafeZoneGame {
 
     this.worldMapModal = new WorldMapModal(this.uiRoot, this.assets);
     this.dialogModal = new NpcDialogModal(this.uiRoot, this.assets);
+    this.inventoryModal = new InventoryModal(this.uiRoot, this.assets);
 
     this.handleResize();
     window.addEventListener('resize', () => this.handleResize());
@@ -139,6 +156,7 @@ class BerserkSafeZoneGame {
     this.audio.unlock();
     this.audio.playUiClick();
     this.dialogModal.close();
+    this.inventoryModal.close();
     this.input.uiBlocksInput = true;
     this.worldMapModal.open({
       isInitialEntry,
@@ -149,7 +167,44 @@ class BerserkSafeZoneGame {
         this.hud.setVisible(true);
         this.input.uiBlocksInput = false;
         if (isInitialEntry) {
-          this.hud.showToast('Bem-vindo à Casa do Ferreiro (Zona Segura)');
+          this.hud.showToast('Bem-vindo ao Vale de Godo — Pressione [I] para abrir o Inventário');
+        }
+      },
+      onClose: () => {
+        this.input.uiBlocksInput = false;
+      },
+    });
+  }
+
+  private toggleInventory(): void {
+    if (!this.started) return;
+    this.audio.unlock();
+    this.audio.playUiClick();
+    if (this.inventoryModal.isOpen()) {
+      this.inventoryModal.close();
+      this.input.uiBlocksInput = false;
+      return;
+    }
+    this.dialogModal.close();
+    this.worldMapModal.close();
+    this.input.uiBlocksInput = true;
+    this.inventoryModal.open(this.player, {
+      onEquip: (uid) => {
+        if (this.player.equipItem(uid)) {
+          this.audio.playAnvilHammer();
+          this.hud.showToast('Equipamento atualizado!');
+        }
+      },
+      onUnequip: (slot) => {
+        if (this.player.unequipSlot(slot)) {
+          this.audio.playUiClick();
+        }
+      },
+      onSell: (uid) => {
+        const res = this.player.sellInventoryItem(uid);
+        if (res.sold) {
+          this.audio.playChestOpen();
+          this.hud.showToast(`Vendido ${res.name} por +${res.goldGained} Ouro (60%)`);
         }
       },
       onClose: () => {
@@ -189,20 +244,46 @@ class BerserkSafeZoneGame {
     const attack = this.player.startAttack(angle);
     if (!attack.started) return;
 
-    const isUppercut = attack.comboStep === 2;
+    const step = attack.comboStep;
+    const isFinisher = step === 4;
     const dsLvl = this.player.getItemLevel('dragon_slayer');
-    this.audio.playSwordSwing(dsLvl >= 2 || isUppercut);
-    this.camera.shake(isUppercut ? 6.5 : dsLvl >= 2 ? 4.5 : 2.8, isUppercut ? 0.18 : 0.14);
+    this.audio.playSwordSwing(dsLvl >= 2 || step >= 2);
 
-    const range = this.player.getSwordRange() * (isUppercut ? 1.1 : 1.0);
+    const shakes: Record<1 | 2 | 3 | 4, [number, number]> = {
+      1: [dsLvl >= 2 ? 4.0 : 2.6, 0.13],
+      2: [5.0, 0.15],
+      3: [6.5, 0.18],
+      4: [8.8, 0.24],
+    };
+    const [shakeAmt, shakeDur] = shakes[step];
+    this.camera.shake(shakeAmt, shakeDur);
+
+    const rangeMults: Record<1 | 2 | 3 | 4, number> = { 1: 1.0, 2: 1.08, 3: 1.18, 4: 1.32 };
+    const dmgMults: Record<1 | 2 | 3 | 4, number> = { 1: 1.0, 2: 1.15, 3: 1.32, 4: 1.65 };
+    const arcLimits: Record<1 | 2 | 3 | 4, number> = { 1: 1.95, 2: 2.1, 3: 2.35, 4: Math.PI };
+
+    const range = this.player.getSwordRange() * rangeMults[step];
     const slashX = this.player.x + Math.cos(angle) * (range * 0.55);
     const slashY = this.player.y + Math.sin(angle) * (range * 0.35);
 
     // Clean metallic steel wind-slash sparks on swing (pure melee — no projectiles, no blood unless hitting an enemy mob)
-    this.vfx.spawnSparkBurst(slashX, slashY - 18, isUppercut ? 7 : 4, '#d4dde8');
+    if (isFinisher) {
+      // 360° whirlwind steel-wind burst around Guts on the 4th combo finisher
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        this.vfx.spawnSparkBurst(
+          this.player.x + Math.cos(a) * 48,
+          this.player.y - 24 + Math.sin(a) * 26,
+          3,
+          '#e2e8f2'
+        );
+      }
+    } else {
+      this.vfx.spawnSparkBurst(slashX, slashY - 18, 4 + step * 2, '#d4dde8');
+    }
 
-    // Apply frontal arc damage to Training Dummy & Breakable Carts (+25% bonus on 2nd combo uppercut!)
-    this.applyMeleeArcDamage(angle, range, isUppercut ? 1.25 : 1.0);
+    // Apply combo arc damage (4th hit cleaves 360° with +20% bonus crit!)
+    this.applyMeleeArcDamage(angle, range, dmgMults[step], arcLimits[step], isFinisher ? 0.2 : 0);
   }
 
   /**
@@ -232,27 +313,39 @@ class BerserkSafeZoneGame {
     this.vfx.spawnSparkBurst(x, y - 26, isCrit ? 16 : 9, '#b81824');
   }
 
-  private isInMeleeArc(targetX: number, targetY: number, aimAngle: number, maxRange: number): boolean {
+  private isInMeleeArc(
+    targetX: number,
+    targetY: number,
+    aimAngle: number,
+    maxRange: number,
+    halfArcRad = 1.95
+  ): boolean {
     const dx = targetX - this.player.x;
     const dy = targetY - this.player.y;
     const dist = Math.hypot(dx, dy);
     if (dist > maxRange) return false;
-    if (dist < 54) return true; // Point-blank cleave always connects
+    if (halfArcRad >= Math.PI - 0.01 || dist < 54) return true; // 360° finisher or point-blank cleave
     const toTarget = Math.atan2(dy, dx);
     let diff = toTarget - aimAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    return Math.abs(diff) <= 1.95; // Generous ~112° frontal Dragon Slayer cleave arc
+    return Math.abs(diff) <= halfArcRad;
   }
 
-  private applyMeleeArcDamage(angle: number, range: number, comboMult = 1.0): void {
+  private applyMeleeArcDamage(
+    angle: number,
+    range: number,
+    comboMult = 1.0,
+    halfArcRad = 1.95,
+    bonusCrit = 0
+  ): void {
     const baseDmg = this.player.getSwordDamage() * comboMult;
-    const isCrit = Math.random() < this.player.getCritChance();
+    const isCrit = Math.random() < Math.min(0.95, this.player.getCritChance() + bonusCrit);
     const dmg = Math.round(baseDmg * (isCrit ? 1.85 : 0.92 + Math.random() * 0.16));
 
     // Check Training Dummy (wooden/straw target — sparks & wood/straw chips, NEVER blood!)
     const dummy = this.interactables.dummy;
-    if (this.isInMeleeArc(dummy.x, dummy.y, angle, range + 34)) {
+    if (this.isInMeleeArc(dummy.x, dummy.y, angle, range + 34, halfArcRad)) {
       this.interactables.hitDummy(dmg, isCrit, Math.cos(angle), this.time);
       this.player.addRage(isCrit ? 14 : 8);
       this.audio.playHitClang(isCrit);
@@ -271,7 +364,7 @@ class BerserkSafeZoneGame {
     // Check Destructible Carts (wooden/iron props — sparks & splinters, NEVER blood!)
     for (const cart of this.interactables.carts) {
       if (cart.broken) continue;
-      if (this.isInMeleeArc(cart.x, cart.y, angle, range + 38)) {
+      if (this.isInMeleeArc(cart.x, cart.y, angle, range + 38, halfArcRad)) {
         this.damageCart(cart, dmg, isCrit);
       }
     }
@@ -301,7 +394,14 @@ class BerserkSafeZoneGame {
       cart.hp = 0;
       if (!cart.lootDropped) {
         cart.lootDropped = true;
-        this.interactables.spawnLootBurst(cart.x, cart.y, 4, 2, Math.random() < 0.35);
+        this.interactables.spawnLootBurst(cart.x, cart.y, 5, true, Math.random() < 0.3);
+        // 40% chance of finding a randomly-rolled weapon or armor piece in broken war carts!
+        if (Math.random() < 0.4) {
+          const loot = rollRandomLootGear();
+          this.player.addToInventory(loot);
+          this.player.save();
+          this.hud.showToast(`Saque encontrado: ${loot.name} (${RARITY_LABELS[loot.rarity]}) → Inventário [I]`);
+        }
         this.vfx.spawnSparkBurst(cart.x, cart.y - 14, 18, '#f5c65c');
         this.camera.shake(6, 0.2);
       }
@@ -310,21 +410,34 @@ class BerserkSafeZoneGame {
 
   private performCannonShot(): void {
     this.audio.unlock();
+    if (!this.player.equipped.cannon) {
+      this.hud.showToast('Nenhum Braço-Canhão equipado! Equipe no Inventário [I] ou compre com Rickert.');
+      return;
+    }
+    if (this.player.cannonCooldown > 0 || this.player.isRolling()) return;
+    if (!this.player.consumeCannonAmmo(1)) {
+      this.hud.showToast('Sem munição de canhão! Compre balas & pólvora na Oficina do Rickert.');
+      return;
+    }
+
     const angle = this.getAimAngle();
     if (!this.player.startCannon(angle)) return;
 
     this.audio.playCannonBlast();
     this.camera.shake(10, 0.28);
 
-    const muzzleX = this.player.x + Math.cos(angle) * 34;
-    const muzzleY = this.player.y + Math.sin(angle) * 20;
-    this.muzzleFlashLight = { x: muzzleX, y: muzzleY - 26, timer: 0.18 };
-    this.vfx.spawnSparkBurst(muzzleX, muzzleY - 12, 16, '#ff8e38');
+    // Align blast & projectile with the actual iron-arm barrel mouth on Frame 2
+    const facingDir = this.player.facingLeft ? -1 : 1;
+    const muzzleX = this.player.x + facingDir * 36 + Math.cos(angle) * 14;
+    const muzzleY = this.player.y - 26 + Math.sin(angle) * 14;
+    this.muzzleFlashLight = { x: muzzleX, y: muzzleY - 6, timer: 0.15 };
+    this.vfx.spawnSparkBurst(muzzleX, muzzleY, 16, '#ff983c');
+    this.vfx.spawnSparkBurst(muzzleX - Math.cos(angle) * 6, muzzleY, 10, '#8d949e');
 
-    const armLvl = this.player.getItemLevel('iron_arm');
+    const cannonId = this.player.equipped.cannon.templateId;
     const isCrit = Math.random() < this.player.getCritChance();
     const dmg = Math.round(this.player.getCannonDamage() * (isCrit ? 1.7 : 1));
-    const shots = armLvl >= 2 ? 2 : 1;
+    const shots = cannonId === 'double_powder_cannon' || cannonId === 'blackfire_cannon' ? 2 : 1;
 
     for (let i = 0; i < shots; i++) {
       const spread = shots === 2 ? (i === 0 ? -0.1 : 0.1) : 0;
@@ -337,7 +450,7 @@ class BerserkSafeZoneGame {
         vx: Math.cos(a) * 560,
         vy: Math.sin(a) * 440,
         rotation: a,
-        scale: armLvl >= 3 ? 0.72 : 0.56,
+        scale: cannonId === 'blackfire_cannon' ? 0.72 : 0.56,
         damage: dmg,
         isCrit,
         radius: 26,
@@ -346,24 +459,29 @@ class BerserkSafeZoneGame {
         hitIds: new Set(),
       });
     }
+    this.player.save();
   }
 
   private performCrossbowShot(): void {
     this.audio.unlock();
-    const lvl = this.player.getItemLevel('crossbow_knives');
-    if (lvl <= 0) {
-      this.hud.showToast('Fale com Rickert na oficina para fabricar a Besta de Repetição!');
+    if (!this.player.equipped.crossbow) {
+      this.hud.showToast('Nenhuma Besta equipada! Equipe no Inventário [I] ou compre com Rickert.');
       return;
     }
     if (this.player.crossbowCooldown > 0) return;
-    this.player.crossbowCooldown = Math.max(0.28, 0.6 - (lvl - 1) * 0.14);
+    if (!this.player.consumeCrossbowAmmo(1)) {
+      this.hud.showToast('Sem flechas/virotes! Compre munição na Oficina do Rickert.');
+      return;
+    }
+
+    const bolts = this.player.getCrossbowVolleyCount();
+    this.player.crossbowCooldown = Math.max(0.28, 0.55 - (bolts - 1) * 0.1);
 
     const angle = this.getAimAngle();
     this.player.facingLeft = Math.cos(angle) < -0.05;
     this.audio.playCrossbowShot();
 
-    const bolts = lvl + 1;
-    const baseDmg = Math.round(24 + lvl * 14);
+    const baseDmg = this.player.getCrossbowDamage();
     for (let i = 0; i < bolts; i++) {
       const offset = (i - (bolts - 1) / 2) * 0.11;
       const a = angle + offset;
@@ -372,7 +490,7 @@ class BerserkSafeZoneGame {
         kind: 'bolt',
         spriteKey: 'vfx_virote_besta',
         x: this.player.x + Math.cos(a) * 24,
-        y: this.player.y + Math.sin(a) * 16,
+        y: this.player.y - 24 + Math.sin(a) * 14,
         vx: Math.cos(a) * 680,
         vy: Math.sin(a) * 530,
         rotation: a,
@@ -385,6 +503,7 @@ class BerserkSafeZoneGame {
         hitIds: new Set(),
       });
     }
+    this.player.save();
   }
 
   private performBerserkerRage(): void {
@@ -430,6 +549,36 @@ class BerserkSafeZoneGame {
             this.audio.playAnvilHammer();
             this.vfx.spawnSparkBurst(npc.x, npc.y - 28, 20, '#ffae42');
             this.hud.showToast(`Aprimorado: ${getItemStageName(id, this.player.getItemLevel(id))}!`);
+          },
+          onBuyGear: (merchant: 'godo' | 'rickert', item: GearItem) => {
+            if (!this.player.buyGearItem(item)) return;
+            // Remove purchased item from merchant shelf & roll a fresh replacement with different stats!
+            const idx = this.merchantStock[merchant].findIndex((i) => i.uid === item.uid);
+            if (idx >= 0) {
+              this.merchantStock[merchant].splice(idx, 1);
+            }
+            this.audio.playAnvilHammer();
+            this.vfx.spawnSparkBurst(npc.x, npc.y - 28, 18, '#e8cfa0');
+            this.hud.showToast(`Comprado: ${item.name} (${RARITY_LABELS[item.rarity]}) → Inventário [I]`);
+          },
+          onBuyAmmo: (pack: AmmoPackDef) => {
+            if (!this.player.buyAmmoPack(pack)) return;
+            this.audio.playChestOpen();
+            this.hud.showToast(`Adquirido: ${pack.name}`);
+          },
+          onSellGear: (uid: string) => {
+            const res = this.player.sellInventoryItem(uid);
+            if (!res.sold) return;
+            this.audio.playChestOpen();
+            this.hud.showToast(`Vendido ${res.name} por +${res.goldGained} Ouro (60%)`);
+          },
+          onRestockMerchant: (merchant: 'godo' | 'rickert', cost: number) => {
+            if (this.player.gold < cost) return;
+            this.player.gold -= cost;
+            this.merchantStock[merchant] = generateMerchantStock(merchant);
+            this.player.save();
+            this.audio.playAnvilHammer();
+            this.hud.showToast('Novo estoque forjado com atributos aleatórios!');
           },
           onRestAndHeal: () => {
             this.player.hp = this.player.maxHp;
@@ -478,7 +627,8 @@ class BerserkSafeZoneGame {
             this.input.uiBlocksInput = false;
           },
         },
-        this.interactables.chests.length
+        this.interactables.chests.length,
+        this.merchantStock
       );
     } else if (this.activeFocus.kind === 'chest') {
       const chest = this.interactables.chests[this.activeFocus.chestIdx];
@@ -489,13 +639,14 @@ class BerserkSafeZoneGame {
       this.vfx.spawnSparkBurst(chest.x, chest.y - 22, 22, '#ffd166');
 
       this.player.openedChests.add(chest.id);
-      this.player.gold += chest.rewardGold;
+      const goldGained = this.player.addGold(chest.rewardGold);
       this.player.grantItem(chest.rewardItem);
-      this.player.addExp(40);
+      const bonusGear = rollRandomLootGear('rare');
+      this.player.addToInventory(bonusGear);
       this.player.save();
 
       this.input.uiBlocksInput = true;
-      this.dialogModal.openChestReward(chest, this.player, () => {
+      this.dialogModal.openChestReward(chest, this.player, bonusGear, goldGained, () => {
         this.input.uiBlocksInput = false;
       });
     } else if (this.activeFocus.kind === 'shrine') {
@@ -628,14 +779,23 @@ class BerserkSafeZoneGame {
   private update(dt: number): void {
     this.time += dt;
 
-    // Handle Escape & Map hotkeys even when modal is open
+    // Handle Escape, Inventory & Map hotkeys even when modal is open
     if (this.input.wasPressed('Escape', true)) {
       if (this.dialogModal.isOpen()) {
         this.dialogModal.close();
         this.input.uiBlocksInput = false;
+      } else if (this.inventoryModal.isOpen()) {
+        this.inventoryModal.close();
+        this.input.uiBlocksInput = false;
       } else if (this.worldMapModal.isOpen() && this.started) {
         this.worldMapModal.close();
         this.input.uiBlocksInput = false;
+      }
+    }
+
+    if (this.started && (this.input.wasPressed('KeyI', true) || this.input.wasPressed('Tab', true))) {
+      if (!this.worldMapModal.isOpen()) {
+        this.toggleInventory();
       }
     }
 
@@ -722,20 +882,20 @@ class BerserkSafeZoneGame {
     this.interactables.update(dt, this.player.x, this.player.y, (drop) => {
       this.audio.playUiClick();
       if (drop.kind === 'gold') {
-        this.player.gold += drop.value;
-        this.vfx.spawnFloatingText(`+${drop.value} Ouro`, drop.x, drop.y - 24, '#f3cd70', 15);
-      } else if (drop.kind === 'exp') {
-        const leveled = this.player.addExp(drop.value);
-        this.vfx.spawnFloatingText(`+${drop.value} EXP`, drop.x, drop.y - 24, '#cf88ff', 14);
-        if (leveled) {
-          this.audio.playChestOpen();
-          this.hud.showToast(`LEVEL UP! Agora no Nível ${this.player.level}!`);
-        }
+        const gained = this.player.addGold(drop.value);
+        this.vfx.spawnFloatingText(`+${gained} Ouro`, drop.x, drop.y - 24, '#e8cfa0', 15);
+      } else if (drop.kind === 'cannon_ammo') {
+        this.player.cannonAmmo += drop.value;
+        this.vfx.spawnFloatingText(`+${drop.value} Canhão`, drop.x, drop.y - 24, '#ffae54', 14);
+      } else if (drop.kind === 'crossbow_ammo') {
+        this.player.crossbowAmmo += drop.value;
+        this.vfx.spawnFloatingText(`+${drop.value} Virotes`, drop.x, drop.y - 24, '#c8d6e5', 14);
       } else if (drop.kind === 'elixir') {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + drop.value);
         this.audio.playHealShimmer();
         this.vfx.spawnFloatingText(`+${drop.value} HP`, drop.x, drop.y - 24, '#79f29c', 15);
       }
+      this.player.save();
     });
 
     this.activeFocus = this.input.uiBlocksInput ? null : this.findNearestFocus();
@@ -861,7 +1021,7 @@ class BerserkSafeZoneGame {
             c.restore();
             c.save();
             c.textAlign = 'center';
-            c.font = '700 12px Cinzel, Georgia, serif';
+            c.font = '400 12px Marcellus, Georgia, serif';
             c.fillStyle = isFocused ? '#ffdf9a' : '#e66c72';
             c.strokeStyle = '#000';
             c.lineWidth = 3;
@@ -897,7 +1057,7 @@ class BerserkSafeZoneGame {
         });
         c.save();
         c.textAlign = 'center';
-        c.font = '700 11px Cinzel, Georgia, serif';
+        c.font = '400 11px Marcellus, Georgia, serif';
         c.strokeStyle = 'rgba(0,0,0,0.88)';
         c.lineWidth = 3;
         c.strokeText('Boneco de Treino', dummy.x, dummy.y - 132);

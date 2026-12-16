@@ -115,42 +115,45 @@ export class PassiveNpcEntity {
       flipX: this.facingLeft,
     });
 
-    // Subtle nameplate & role tag above NPC head
+    // Subtle Berserk dark-fantasy nameplate & speech ribbon above NPC head
     const headY = this.y + hoverY - drawnH - 12;
     ctx.save();
     ctx.textAlign = 'center';
-    ctx.font = '700 13px Cinzel, Georgia, serif';
+    ctx.font = '400 13px Marcellus, Georgia, serif';
     ctx.lineWidth = 3.5;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+    ctx.strokeStyle = 'rgba(6, 5, 8, 0.94)';
     const isCasca = this.def.id === 'casca';
     const labelColor = isPuck
-      ? '#8ef0ff'
+      ? '#94e4f2'
       : isCasca
         ? isHighlighted
           ? '#ffe5f4'
           : '#e6c9dc'
         : isHighlighted
-          ? '#ffe099'
-          : '#d8c59e';
-    ctx.strokeText(this.def.name, this.x, headY);
+          ? '#f5dfb2'
+          : '#dcd1be';
+    ctx.strokeText(this.def.name.toUpperCase(), this.x, headY);
     ctx.fillStyle = labelColor;
-    ctx.fillText(this.def.name, this.x, headY);
+    ctx.fillText(this.def.name.toUpperCase(), this.x, headY);
 
-    // Ambient speech bubble
+    // Ambient speech ribbon
     if (this.barkTimer > 0 && !isHighlighted) {
-      ctx.font = 'italic 13px "Crimson Text", Georgia, serif';
-      const padX = 10;
+      ctx.font = 'italic 12px Inter, "Segoe UI", Arial, sans-serif';
+      const padX = 12;
       const tw = ctx.measureText(this.barkText).width + padX * 2;
       const bx = this.x - tw / 2;
-      const by = headY - 34;
+      const by = headY - 35;
       ctx.globalAlpha = Math.min(1, this.barkTimer * 1.4);
-      ctx.fillStyle = 'rgba(12, 12, 16, 0.88)';
-      ctx.strokeStyle = '#756046';
+      ctx.fillStyle = 'rgba(14, 13, 18, 0.92)';
+      ctx.strokeStyle = '#6d5c49';
       ctx.lineWidth = 1;
-      ctx.fillRect(bx, by, tw, 22);
-      ctx.strokeRect(bx, by, tw, 22);
-      ctx.fillStyle = '#efe5d0';
-      ctx.fillText(this.barkText, this.x, by + 15);
+      ctx.fillRect(bx, by, tw, 23);
+      ctx.strokeRect(bx, by, tw, 23);
+      // Thin crimson accent bar on left edge of speech ribbon
+      ctx.fillStyle = isPuck ? '#7fd4e6' : isCasca ? '#b694dc' : '#b5202a';
+      ctx.fillRect(bx, by, 2.5, 23);
+      ctx.fillStyle = '#efe5d4';
+      ctx.fillText(this.barkText, this.x, by + 15.5);
     }
     ctx.restore();
   }

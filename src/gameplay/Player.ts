@@ -1,3 +1,10 @@
+import {
+  AmmoPackDef,
+  GearItem,
+  GearSlot,
+  getSellPrice,
+  rollGearItem,
+} from '../data/equipment';
 import { ITEM_ORDER, ItemId, LORE_ITEMS } from '../data/items';
 import { MEMORY_FRAGMENTS, MEMORY_MAP, MemoryId } from '../data/memories';
 import { AssetManager } from '../engine/AssetManager';
@@ -15,18 +22,20 @@ export interface RollAfterimage {
 
 export interface PlayerSaveData {
   gold: number;
-  exp: number;
-  level: number;
   sanity?: number;
   cascaBlessing?: boolean;
   unlockedMemories?: MemoryId[];
   defeatedBosses?: string[];
   items: Record<ItemId, number>;
+  equipped?: Record<GearSlot, GearItem | null>;
+  inventory?: GearItem[];
+  cannonAmmo?: number;
+  crossbowAmmo?: number;
   openedChests: string[];
   puckFollowing: boolean;
 }
 
-const SAVE_KEY = 'berserk_25d_forge_save_v1';
+const SAVE_KEY = 'berserk_25d_forge_save_v2';
 
 export class Player {
   x = 1220;
@@ -46,18 +55,29 @@ export class Player {
   rageActiveTimer = 0;
   readonly rageDuration = 8.0;
 
-  gold = 60; // Starter coins so player can immediately test Godo/Rickert upgrades
-  exp = 0;
-  level = 1;
-  expToNext = 100;
+  gold = 120; // Starter gold so player can buy weapons, armor, or ammo right away
+  cannonAmmo = 10;
+  crossbowAmmo = 25;
 
+  // Equipped gear slots (each item carries its own unique randomized stats)
+  equipped: Record<GearSlot, GearItem | null> = {
+    weapon: rollGearItem('iron_greatsword', 'common'),
+    armor: rollGearItem('mercenary_mail', 'common'),
+    cannon: rollGearItem('iron_arm_cannon', 'common'),
+    crossbow: rollGearItem('hand_crossbow', 'common'),
+  };
+
+  // Player backpack (inventory of unequipped rolled weapons & armor)
+  inventory: GearItem[] = [];
+
+  // Passive lore relics (Puck's Elf Dust, Whetstone, Behelit, Brand Pendant, etc.)
   items: Record<ItemId, number> = {
     dragon_slayer: 1,
     iron_arm: 1,
     behelit: 0,
     elf_dust: 0,
     brand_pendant: 0,
-    crossbow_knives: 0,
+    crossbow_knives: 1,
     whetstone: 0,
     black_cloak: 0,
   };
@@ -72,11 +92,14 @@ export class Player {
   animTimer = 0;
   actionLockTimer = 0;
   attackCooldown = 0;
-  attackDuration = 0.34;
-  comboStep: 1 | 2 = 1;
+  attackDuration = 0.32;
+  comboStep: 1 | 2 | 3 | 4 = 1;
   comboWindowTimer = 0;
   private attackLungeVx = 0;
   private attackLungeVy = 0;
+  cannonDuration = 0.48;
+  private cannonRecoilVx = 0;
+  private cannonRecoilVy = 0;
   private runCycleTime = 0;
   cannonCooldown = 0;
   crossbowCooldown = 0;
@@ -96,6 +119,8 @@ export class Player {
   private isMoving = false;
 
   constructor() {
+    this.recalculateDerivedCaps();
+    this.hp = this.maxHp;
     this.loadSave();
   }
 
@@ -111,37 +136,202 @@ export class Player {
     return true;
   }
 
+  private getEquippedGearList(): GearItem[] {
+    return Object.values(this.equipped).filter((g): g is GearItem => g !== null);
+  }
+
+  getDefense(): number {
+    let def = 5; // Base Guts resilience
+    for (const g of this.getEquippedGearList()) {
+      def += g.stats.defense ?? 0;
+    }
+    return def;
+  }
+
+  getDamageReductionPct(): number {
+    const def = this.getDefense();
+    return Math.round((def / (def + 45)) * 100);
+  }
+
   getMoveSpeed(): number {
     const elfMult = 1 + this.getItemLevel('elf_dust') * 0.1;
+    let gearSpeed = 0;
+    for (const g of this.getEquippedGearList()) {
+      gearSpeed += g.stats.moveSpeedPct ?? 0;
+    }
     const rageMult = this.rageActiveTimer > 0 ? 1.42 : 1;
-    return this.moveSpeedBase * elfMult * rageMult;
+    return this.moveSpeedBase * (elfMult + gearSpeed) * rageMult;
   }
 
   getSwordDamage(): number {
-    const dsLvl = this.getItemLevel('dragon_slayer');
     const brandLvl = this.getItemLevel('brand_pendant');
     const whetLvl = this.getItemLevel('whetstone');
-    const base = 36 + (this.level - 1) * 6;
-    const dsBonus = 1 + Math.max(0, dsLvl - 1) * 0.35;
+    let gearAtk = 0;
+    for (const g of this.getEquippedGearList()) {
+      gearAtk += g.stats.attack ?? 0;
+    }
+    const base = 18 + gearAtk;
     const brandBonus = 1 + brandLvl * 0.2;
     const penBonus = 1 + whetLvl * 0.15;
-    const rageBonus = this.rageActiveTimer > 0 ? 2.0 : 1.0;
-    return Math.round(base * dsBonus * brandBonus * penBonus * rageBonus);
+    const rageBonus = this.rageActiveTimer > 0 ? 1.85 : 1.0;
+    return Math.round(base * brandBonus * penBonus * rageBonus);
   }
 
   getSwordRange(): number {
-    const dsLvl = this.getItemLevel('dragon_slayer');
-    return 112 * (1 + Math.max(0, dsLvl - 1) * 0.25);
+    const weapon = this.equipped.weapon;
+    const isColossal =
+      weapon?.templateId === 'dragon_slayer' || weapon?.templateId === 'eclipse_blade';
+    const isRaider = weapon?.templateId === 'raider_blade';
+    return isColossal ? 148 : isRaider ? 128 : 114;
   }
 
   getCritChance(): number {
-    const base = 0.14;
+    const base = 0.12;
+    let gearCrit = 0;
+    for (const g of this.getEquippedGearList()) {
+      gearCrit += g.stats.critChance ?? 0;
+    }
     const behelit = this.getItemLevel('behelit') * 0.15;
     const rage = this.rageActiveTimer > 0 ? 0.2 : 0;
     const mentalClarity = this.getSanityRatio() >= 0.8 ? 0.05 : 0;
     const cascaBonus = this.cascaBlessing ? 0.1 : 0;
-    return Math.min(0.88, base + behelit + rage + mentalClarity + cascaBonus);
+    return Math.min(0.9, base + gearCrit + behelit + rage + mentalClarity + cascaBonus);
   }
+
+  getCannonCooldownMax(): number {
+    const cannon = this.equipped.cannon;
+    if (cannon?.templateId === 'blackfire_cannon') return 2.8;
+    if (cannon?.templateId === 'double_powder_cannon') return 3.8;
+    return 4.8;
+  }
+
+  getCannonDamage(): number {
+    const brandLvl = this.getItemLevel('brand_pendant');
+    let gearCannon = 0;
+    for (const g of this.getEquippedGearList()) {
+      gearCannon += g.stats.cannonDamage ?? 0;
+    }
+    const base = Math.max(45, gearCannon);
+    return Math.round(base * (1 + brandLvl * 0.2) * (this.rageActiveTimer > 0 ? 1.45 : 1));
+  }
+
+  getCrossbowDamage(): number {
+    const brandLvl = this.getItemLevel('brand_pendant');
+    let gearCrossbow = 0;
+    for (const g of this.getEquippedGearList()) {
+      gearCrossbow += g.stats.crossbowDamage ?? 0;
+    }
+    const base = Math.max(18, gearCrossbow);
+    return Math.round(base * (1 + brandLvl * 0.2));
+  }
+
+  getCrossbowVolleyCount(): number {
+    const cb = this.equipped.crossbow;
+    if (!cb) return 0;
+    if (cb.templateId === 'shrapnel_ballista') return 3;
+    if (cb.templateId === 'repeating_crossbow') return 2;
+    return 1;
+  }
+
+  getEvasionChance(): number {
+    return Math.min(0.55, this.getItemLevel('black_cloak') * 0.12);
+  }
+
+  getGoldMultiplier(): number {
+    return 1 + this.getItemLevel('brand_pendant') * 0.35;
+  }
+
+  addGold(rawAmount: number): number {
+    const gained = Math.max(1, Math.round(rawAmount * this.getGoldMultiplier()));
+    this.gold += gained;
+    return gained;
+  }
+
+  // ================= INVENTORY, SHOP & AMMO =================
+
+  addToInventory(item: GearItem): void {
+    // Auto-equip if that slot is currently empty; otherwise place into backpack
+    if (!this.equipped[item.slot]) {
+      this.equipped[item.slot] = item;
+      this.recalculateDerivedCaps();
+    } else {
+      this.inventory.unshift(item);
+    }
+  }
+
+  buyGearItem(item: GearItem): boolean {
+    if (this.gold < item.buyPrice) return false;
+    this.gold -= item.buyPrice;
+    this.addToInventory(item);
+    this.save();
+    return true;
+  }
+
+  buyAmmoPack(pack: AmmoPackDef): boolean {
+    if (this.gold < pack.price) return false;
+    this.gold -= pack.price;
+    if (pack.ammoKind === 'cannon_ammo') {
+      this.cannonAmmo += pack.quantity;
+    } else {
+      this.crossbowAmmo += pack.quantity;
+    }
+    this.save();
+    return true;
+  }
+
+  equipItem(uid: string): boolean {
+    const idx = this.inventory.findIndex((i) => i.uid === uid);
+    if (idx < 0) return false;
+    const item = this.inventory[idx];
+    const previous = this.equipped[item.slot];
+    this.inventory.splice(idx, 1);
+    if (previous) {
+      this.inventory.splice(idx, 0, previous);
+    }
+    this.equipped[item.slot] = item;
+    const prevMaxHp = this.maxHp;
+    this.recalculateDerivedCaps();
+    if (this.maxHp > prevMaxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + (this.maxHp - prevMaxHp));
+    }
+    this.save();
+    return true;
+  }
+
+  unequipSlot(slot: GearSlot): boolean {
+    const current = this.equipped[slot];
+    if (!current) return false;
+    this.equipped[slot] = null;
+    this.inventory.unshift(current);
+    this.recalculateDerivedCaps();
+    this.save();
+    return true;
+  }
+
+  sellInventoryItem(uid: string): { sold: boolean; goldGained: number; name: string } {
+    const idx = this.inventory.findIndex((i) => i.uid === uid);
+    if (idx < 0) return { sold: false, goldGained: 0, name: '' };
+    const item = this.inventory[idx];
+    const payout = getSellPrice(item);
+    this.inventory.splice(idx, 1);
+    this.gold += payout;
+    this.save();
+    return { sold: true, goldGained: payout, name: item.name };
+  }
+
+  consumeCannonAmmo(count = 1): boolean {
+    if (this.cannonAmmo < count) return false;
+    this.cannonAmmo -= count;
+    return true;
+  }
+
+  consumeCrossbowAmmo(count = 1): boolean {
+    if (this.crossbowAmmo < count) return false;
+    this.crossbowAmmo -= count;
+    return true;
+  }
+
+  // ================= SANITY, MEMORIES & RAGE =================
 
   getSanityRatio(): number {
     return this.maxSanity > 0 ? this.sanity / this.maxSanity : 1;
@@ -176,8 +366,12 @@ export class Player {
       memSanity += def.maxSanityBonus;
       memHp += def.maxHpBonus;
     }
+    let gearHp = 0;
+    for (const g of this.getEquippedGearList()) {
+      gearHp += g.stats.maxHp ?? 0;
+    }
     this.maxSanity = 100 + memSanity;
-    this.maxHp = 140 + (this.level - 1) * 15 + memHp;
+    this.maxHp = 140 + memHp + gearHp;
     this.sanity = Math.min(this.sanity, this.maxSanity);
     this.hp = Math.min(this.hp, this.maxHp);
   }
@@ -201,7 +395,6 @@ export class Player {
       if (this.unlockedMemories.has(m.id)) continue;
       if (
         m.isEligible({
-          level: this.level,
           openedChests: this.openedChests,
           cascaBlessing: this.cascaBlessing,
           defeatedBosses: this.defeatedBosses,
@@ -220,37 +413,6 @@ export class Player {
     if (grantBlessing) {
       this.cascaBlessing = true;
     }
-  }
-
-  getCannonCooldownMax(): number {
-    const armLvl = this.getItemLevel('iron_arm');
-    return Math.max(2.6, 6.0 - Math.max(0, armLvl - 1) * 1.4);
-  }
-
-  getCannonDamage(): number {
-    const armLvl = this.getItemLevel('iron_arm');
-    const brandLvl = this.getItemLevel('brand_pendant');
-    const base = 95 + (armLvl - 1) * 55;
-    return Math.round(base * (1 + brandLvl * 0.2) * (this.rageActiveTimer > 0 ? 1.5 : 1));
-  }
-
-  getEvasionChance(): number {
-    return Math.min(0.55, this.getItemLevel('black_cloak') * 0.12);
-  }
-
-  addExp(amount: number): boolean {
-    const brandMult = 1 + this.getItemLevel('brand_pendant') * 0.4;
-    this.exp += Math.round(amount * brandMult);
-    let leveled = false;
-    while (this.exp >= this.expToNext) {
-      this.exp -= this.expToNext;
-      this.level++;
-      this.expToNext = Math.round(this.expToNext * 1.35);
-      this.recalculateDerivedCaps();
-      this.hp = this.maxHp;
-      leveled = true;
-    }
-    return leveled;
   }
 
   addRage(amount: number): void {
@@ -306,22 +468,18 @@ export class Player {
   }
 
   private getRollFrame(progress: number): number {
-    // 100% grounded roll pacing (zero vertical jump — glued to the ground plane):
-    // 0: Low shoulder dive (0..20%), 1: Compact grounded somersault ball (20..62%),
-    // 2: Low knee/hand push-off slide (62..84%), 3: Grounded combat stance recovery (84..100%)
     if (progress < 0.2) return 0;
     if (progress < 0.62) return 1;
     if (progress < 0.84) return 2;
     return 3;
   }
 
-  startAttack(angle: number): { started: boolean; comboStep: 1 | 2 } {
+  startAttack(angle: number): { started: boolean; comboStep: 1 | 2 | 3 | 4 } {
     if (this.attackCooldown > 0 || this.rollTimer > 0) {
       return { started: false, comboStep: this.comboStep };
     }
-    // Alternate between Hit 1 (Heavy Overhead Cleave) and Hit 2 (Brutal Upward Reverse Slash)
-    if (this.comboWindowTimer > 0 && this.comboStep === 1) {
-      this.comboStep = 2;
+    if (this.comboWindowTimer > 0 && this.comboStep < 4) {
+      this.comboStep = (this.comboStep + 1) as 1 | 2 | 3 | 4;
     } else {
       this.comboStep = 1;
     }
@@ -331,13 +489,17 @@ export class Player {
     this.animState = 'attack';
     this.animTimer = 0;
     const speedFactor = this.rageActiveTimer > 0 ? 0.65 : 1.0;
-    this.attackDuration = (this.comboStep === 2 ? 0.36 : 0.32) * speedFactor;
-    this.actionLockTimer = this.attackDuration;
-    this.attackCooldown = (this.comboStep === 2 ? 0.42 : 0.36) * speedFactor;
-    this.comboWindowTimer = this.attackCooldown + 0.55;
 
-    // Subtle heavy forward step-in lunge during sword swing
-    const lunge = this.comboStep === 2 ? 185 : 145;
+    const durations: Record<1 | 2 | 3 | 4, number> = { 1: 0.3, 2: 0.32, 3: 0.36, 4: 0.44 };
+    const cooldowns: Record<1 | 2 | 3 | 4, number> = { 1: 0.34, 2: 0.36, 3: 0.4, 4: 0.5 };
+    const lunges: Record<1 | 2 | 3 | 4, number> = { 1: 140, 2: 170, 3: 215, 4: 240 };
+
+    this.attackDuration = durations[this.comboStep] * speedFactor;
+    this.actionLockTimer = this.attackDuration;
+    this.attackCooldown = cooldowns[this.comboStep] * speedFactor;
+    this.comboWindowTimer = this.comboStep === 4 ? 0 : this.attackCooldown + 0.65;
+
+    const lunge = lunges[this.comboStep];
     this.attackLungeVx = Math.cos(angle) * lunge;
     this.attackLungeVy = Math.sin(angle) * lunge * 0.78;
     return { started: true, comboStep: this.comboStep };
@@ -349,8 +511,11 @@ export class Player {
     this.facingLeft = Math.cos(angle) < -0.05;
     this.animState = 'cannon';
     this.animTimer = 0;
-    this.actionLockTimer = 0.36;
+    this.actionLockTimer = this.cannonDuration;
     this.cannonCooldown = this.getCannonCooldownMax();
+    const recoil = 195;
+    this.cannonRecoilVx = -Math.cos(angle) * recoil;
+    this.cannonRecoilVy = -Math.sin(angle) * recoil * 0.78;
     return true;
   }
 
@@ -370,7 +535,6 @@ export class Player {
     if (this.rollCooldown > 0) this.rollCooldown = Math.max(0, this.rollCooldown - dt);
     if (this.actionLockTimer > 0) this.actionLockTimer = Math.max(0, this.actionLockTimer - dt);
 
-    // Decay roll cloak afterimages
     for (const img of this.rollAfterimages) {
       img.alpha -= dt * 3.4;
     }
@@ -378,13 +542,11 @@ export class Player {
 
     if (this.rageActiveTimer > 0) {
       this.rageActiveTimer = Math.max(0, this.rageActiveTimer - dt);
-      // Berserker Rage wears down Guts' mental sanity (reduced by Mental Resistance & Casca's blessing)
       const resistMult = 1 - this.getMentalResistance();
       const cascaMult = this.cascaBlessing ? 0.5 : 1.0;
       const drainRate = 5.5 * resistMult * cascaMult;
       this.sanity = Math.max(0, this.sanity - dt * drainRate);
 
-      // Beast of Darkness backlash: when Sanity drops below 25%, Rage consumes Guts' own HP!
       if (this.getSanityRatio() < 0.25) {
         this.beastDrainAcc += dt;
         if (this.beastDrainAcc >= 1.0) {
@@ -401,11 +563,9 @@ export class Player {
       }
     } else {
       this.beastDrainAcc = 0;
-      // Gentle passive rage charge in Safe Zone so player can showcase Berserker Rage anytime
       this.rage = Math.min(this.maxRage, this.rage + dt * 3.5);
     }
 
-    // Passive Elf Dust regeneration
     const elfLvl = this.getItemLevel('elf_dust');
     if (elfLvl > 0 && this.hp < this.maxHp) {
       this.regenAcc += dt;
@@ -417,7 +577,6 @@ export class Player {
       }
     }
 
-    // Active Dodge Roll movement (smooth ease-out burst with collision)
     if (this.rollTimer > 0) {
       const prevRoll = this.rollTimer;
       this.rollTimer = Math.max(0, this.rollTimer - dt);
@@ -434,7 +593,6 @@ export class Player {
       this.y = resolved.y;
       this.animState = 'roll';
 
-      // Spawn dark cloak afterimage silhouettes grounded on the floor
       this.afterimageAcc += dt;
       if (this.afterimageAcc >= 0.055 && prevRoll > 0.04) {
         this.afterimageAcc = 0;
@@ -449,10 +607,8 @@ export class Player {
         });
       }
     } else {
-      // Normal movement (isometric 2.5D vertical movement slightly compressed ~0.78 for natural perspective)
       this.isMoving = Math.hypot(moveX, moveY) > 0.05;
       if (this.animState === 'attack' && this.actionLockTimer > 0) {
-        // Apply damped forward step-in lunge during early cleave frames
         const lungeProgress = 1 - this.actionLockTimer / Math.max(0.01, this.attackDuration);
         if (lungeProgress < 0.55) {
           const decay = 1 - lungeProgress / 0.55;
@@ -464,14 +620,29 @@ export class Player {
           this.x = resolved.x;
           this.y = resolved.y;
         }
+      } else if (this.animState === 'cannon' && this.actionLockTimer > 0) {
+        const recoilProgress = 1 - this.actionLockTimer / Math.max(0.01, this.cannonDuration);
+        if (recoilProgress < 0.45) {
+          const decay = 1 - recoilProgress / 0.45;
+          const resolved = resolvePos(
+            this.x + this.cannonRecoilVx * decay * dt,
+            this.y + this.cannonRecoilVy * decay * dt,
+            this.radius
+          );
+          this.x = resolved.x;
+          this.y = resolved.y;
+        }
       } else if (this.isMoving) {
         const slowDuringAction = this.actionLockTimer > 0 ? 0.38 : 1.0;
         const spd = this.getMoveSpeed() * slowDuringAction;
-        const resolved = resolvePos(this.x + moveX * spd * dt, this.y + moveY * spd * 0.78 * dt, this.radius);
+        const resolved = resolvePos(
+          this.x + moveX * spd * dt,
+          this.y + moveY * spd * 0.78 * dt,
+          this.radius
+        );
         this.x = resolved.x;
         this.y = resolved.y;
 
-        // Advance smooth run cycle proportional to actual movement speed
         const speedRatio = spd / this.moveSpeedBase;
         this.runCycleTime += dt * 10.5 * speedRatio;
 
@@ -480,7 +651,6 @@ export class Player {
         }
       }
 
-      // State transitions
       if (this.actionLockTimer <= 0) {
         if (this.rageActiveTimer > 0 && !this.isMoving) {
           this.animState = 'rage';
@@ -494,13 +664,11 @@ export class Player {
   }
 
   render(ctx: CanvasRenderingContext2D, assets: AssetManager, time: number): void {
-    // Contact shadow
     assets.drawBottomCenter(ctx, 'sombra_media', this.x, this.y + 6, {
       scale: 0.78,
       alpha: 0.62,
     });
 
-    // Berserker Rage ground crimson aura ring
     if (this.rageActiveTimer > 0) {
       const pulse = 0.72 + Math.sin(time * 12) * 0.08;
       ctx.save();
@@ -512,7 +680,6 @@ export class Player {
       ctx.restore();
     }
 
-    // Render dark cloak shadow afterimages during/right after dodge roll
     if (this.rollAfterimages.length > 0) {
       for (const ghost of this.rollAfterimages) {
         assets.drawBottomCenter(ctx, 'hero_roll', ghost.x, ghost.y - ghost.hop, {
@@ -526,11 +693,9 @@ export class Player {
       }
     }
 
-    // Dedicated 4-frame GROUNDED Dodge Roll animation (zero hop — always touching the floor!)
     if (this.animState === 'roll' && this.rollTimer > 0) {
       const progress = 1 - this.rollTimer / this.rollDuration;
       const frame = this.getRollFrame(progress);
-      // Slight ground-hugging squash during the compact ball frame for extra weight
       const scaleX = frame === 1 ? 0.76 : 0.72;
       const scaleY = frame === 1 ? 0.68 : 0.72;
       assets.drawBottomCenter(ctx, 'hero_roll', this.x, this.y + 4, {
@@ -546,20 +711,48 @@ export class Player {
 
     let key = 'hero_idle';
     let frame = 0;
+    let extraScaleX = 1;
+    let extraScaleY = 1;
 
     if (this.animState === 'attack') {
-      key = 'hero_attack_combo';
       const t = Math.min(0.999, this.animTimer / Math.max(0.01, this.attackDuration));
       if (this.comboStep === 1) {
-        // Hit 1 (Overhead Cleave): 0 (windup 0..24%), 1 (explosive mid-slash 24..60%), 2 (deep follow-through 60..100%)
+        key = 'hero_attack_combo';
         frame = t < 0.24 ? 0 : t < 0.6 ? 1 : 2;
-      } else {
-        // Hit 2 (Upward Reverse Uppercut): 3 (low reverse coil 0..26%), 4 (roaring upward slash 26..68%), 5 (planted recovery 68..100%)
+      } else if (this.comboStep === 2) {
+        key = 'hero_attack_combo';
         frame = t < 0.26 ? 3 : t < 0.68 ? 4 : 5;
+      } else if (this.comboStep === 3) {
+        key = 'hero_attack';
+        frame = t < 0.16 ? 0 : t < 0.32 ? 1 : t < 0.64 ? 2 : 3;
+      } else {
+        if (t < 0.18) {
+          key = 'hero_attack';
+          frame = 1;
+        } else if (t < 0.76) {
+          key = 'hero_attack';
+          frame = 4;
+          extraScaleX = 1.07;
+          extraScaleY = 0.96;
+        } else {
+          key = 'hero_attack_combo';
+          frame = 5;
+        }
       }
     } else if (this.animState === 'cannon') {
       key = 'hero_cannon';
-      frame = Math.min(2, Math.floor((this.animTimer / 0.36) * 3));
+      const ct = Math.min(0.999, this.animTimer / Math.max(0.01, this.cannonDuration));
+      if (ct < 0.28) {
+        frame = 2;
+        extraScaleX = 1.06;
+        extraScaleY = 0.95;
+      } else if (ct < 0.64) {
+        frame = 1;
+        extraScaleX = 1.02;
+        extraScaleY = 0.98;
+      } else {
+        frame = 0;
+      }
     } else if (this.rageActiveTimer > 0 && this.animState === 'rage') {
       key = 'hero_rage';
       frame = Math.floor(time * 7) % 4;
@@ -569,24 +762,28 @@ export class Player {
     } else {
       key = 'hero_idle';
       if (this.hp < this.maxHp * 0.35) {
-        frame = 3; // Bloodied wounded idle frame
+        frame = 3;
       } else {
         const seq = [0, 1, 2, 1];
         frame = seq[Math.floor(time * 4.2) % seq.length];
       }
     }
 
-    // Subtle ground stride compression on run passing frames (frames 1 & 4)
     const runSquash = key === 'hero_run' && (frame === 1 || frame === 4) ? 0.03 : 0;
     const bob = key === 'hero_run' ? (frame === 2 || frame === 5 ? -3 : 0) : 0;
 
     assets.drawBottomCenter(ctx, key, this.x, this.y + bob, {
       frame,
-      scaleX: 0.72 * (1 + runSquash),
-      scaleY: 0.72 * (1 - runSquash),
+      scaleX: 0.72 * (1 + runSquash) * extraScaleX,
+      scaleY: 0.72 * (1 - runSquash) * extraScaleY,
       flipX: this.facingLeft,
       tint: this.rageActiveTimer > 0 ? '#cc1822' : undefined,
-      whiteFlash: this.rageActiveTimer > 0 ? 0.18 + Math.sin(time * 16) * 0.08 : 0,
+      whiteFlash:
+        this.animState === 'cannon' && frame === 2
+          ? 0.25
+          : this.rageActiveTimer > 0
+            ? 0.18 + Math.sin(time * 16) * 0.08
+            : 0,
     });
   }
 
@@ -594,13 +791,15 @@ export class Player {
     try {
       const payload: PlayerSaveData = {
         gold: this.gold,
-        exp: this.exp,
-        level: this.level,
         sanity: Math.round(this.sanity),
         cascaBlessing: this.cascaBlessing,
         unlockedMemories: Array.from(this.unlockedMemories),
         defeatedBosses: Array.from(this.defeatedBosses),
         items: { ...this.items },
+        equipped: { ...this.equipped },
+        inventory: [...this.inventory],
+        cannonAmmo: this.cannonAmmo,
+        crossbowAmmo: this.crossbowAmmo,
         openedChests: Array.from(this.openedChests),
         puckFollowing: this.puckFollowing,
       };
@@ -616,10 +815,6 @@ export class Player {
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<PlayerSaveData>;
       if (typeof parsed.gold === 'number') this.gold = parsed.gold;
-      if (typeof parsed.exp === 'number') this.exp = parsed.exp;
-      if (typeof parsed.level === 'number') {
-        this.level = Math.max(1, parsed.level);
-      }
       if (Array.isArray(parsed.unlockedMemories)) {
         this.unlockedMemories = new Set(
           parsed.unlockedMemories.filter((id): id is MemoryId => id in MEMORY_MAP)
@@ -628,8 +823,21 @@ export class Player {
       if (Array.isArray(parsed.defeatedBosses)) {
         this.defeatedBosses = new Set(parsed.defeatedBosses);
       }
-      this.recalculateDerivedCaps();
-      this.hp = this.maxHp;
+      if (parsed.equipped) {
+        const slots: GearSlot[] = ['weapon', 'armor', 'cannon', 'crossbow'];
+        for (const s of slots) {
+          if (parsed.equipped[s] !== undefined) {
+            this.equipped[s] = parsed.equipped[s] ?? null;
+          }
+        }
+      }
+      if (Array.isArray(parsed.inventory)) {
+        this.inventory = parsed.inventory;
+      }
+      if (typeof parsed.cannonAmmo === 'number') this.cannonAmmo = Math.max(0, parsed.cannonAmmo);
+      if (typeof parsed.crossbowAmmo === 'number') {
+        this.crossbowAmmo = Math.max(0, parsed.crossbowAmmo);
+      }
       if (parsed.items) {
         for (const id of ITEM_ORDER) {
           if (typeof parsed.items[id] === 'number') {
@@ -643,6 +851,8 @@ export class Player {
       if (typeof parsed.puckFollowing === 'boolean') {
         this.puckFollowing = parsed.puckFollowing;
       }
+      this.recalculateDerivedCaps();
+      this.hp = this.maxHp;
       if (typeof parsed.sanity === 'number') {
         this.sanity = Math.max(0, Math.min(this.maxSanity, parsed.sanity));
       }

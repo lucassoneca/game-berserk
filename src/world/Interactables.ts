@@ -36,7 +36,7 @@ export interface TrainingDummy {
 
 export interface WorldDrop {
   id: number;
-  kind: 'gold' | 'exp' | 'elixir';
+  kind: 'gold' | 'elixir' | 'cannon_ammo' | 'crossbow_ammo';
   spriteKey: string;
   x: number;
   y: number;
@@ -168,7 +168,7 @@ export class WorldInteractables {
     ];
   }
 
-  spawnLootBurst(x: number, y: number, goldCount: number, expCount: number, withElixir = false): void {
+  spawnLootBurst(x: number, y: number, goldCount: number, withAmmo = true, withElixir = false): void {
     const pushDrop = (kind: WorldDrop['kind'], spriteKey: string, value: number) => {
       const ang = Math.random() * Math.PI * 2;
       const spd = 65 + Math.random() * 95;
@@ -188,8 +188,16 @@ export class WorldInteractables {
       });
     };
 
-    for (let i = 0; i < goldCount; i++) pushDrop('gold', 'drop_moedas', 8 + Math.floor(Math.random() * 6));
-    for (let i = 0; i < expCount; i++) pushDrop('exp', 'drop_cristais_exp', 15);
+    for (let i = 0; i < goldCount; i++) {
+      pushDrop('gold', 'drop_moedas', 10 + Math.floor(Math.random() * 9));
+    }
+    if (withAmmo) {
+      if (Math.random() < 0.5) {
+        pushDrop('cannon_ammo', 'vfx_bola_fogo', 2);
+      } else {
+        pushDrop('crossbow_ammo', 'vfx_virote_besta', 6);
+      }
+    }
     if (withElixir) pushDrop('elixir', 'drop_elixir', 35);
   }
 

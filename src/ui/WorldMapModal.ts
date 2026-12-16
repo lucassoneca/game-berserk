@@ -1,5 +1,12 @@
 import { AssetManager } from '../engine/AssetManager';
 
+export const BRAND_SVG = `<svg class="brand-sigil" viewBox="0 0 64 96" width="26" height="36" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+  <path d="M32 6 L32 90" />
+  <path d="M16 20 L32 36 L48 20" />
+  <path d="M12 46 L32 26 L52 46 L32 68 Z" />
+  <path d="M20 76 L32 64 L44 76" />
+</svg>`;
+
 interface MapRegionPin {
   id: string;
   label: string;
@@ -7,40 +14,45 @@ interface MapRegionPin {
   yPct: number;
   unlocked: boolean;
   subtitle: string;
+  lore: string;
 }
 
 const MIDLAND_PINS: MapRegionPin[] = [
   {
     id: 'casa_ferreiro',
-    label: 'FASE 1: CASA DO FERREIRO (SAFE ZONE)',
+    label: 'VALE DE GODO • ZONA SEGURA',
     xPct: 21,
     yPct: 86,
     unlocked: true,
-    subtitle: 'Santuário de Godo, Rickert, Erica & Puck — Sem inimigos',
+    subtitle: 'Ato I — Antiga Terra das Fadas (Santuário)',
+    lore: 'Refúgio nas montanhas onde vivem Godo, Rickert e Erica, e onde Casca repousa protegida na Caverna dos Elfos.',
   },
   {
     id: 'vale_cavernas',
-    label: 'VALE DAS CAVERNAS (EM BREVE)',
+    label: 'FLORESTA DOS ESPÍRITOS',
     xPct: 14,
     yPct: 62,
     unlocked: false,
-    subtitle: 'Dungeon de hordas — Fase 2',
+    subtitle: 'Ato II — Em Breve',
+    lore: 'Trilhas infestadas por espectros atraídos pela Marca do Sacrifício ao cair da noite.',
   },
   {
     id: 'cemiterio_espadas',
-    label: 'CEMITÉRIO DE ESPADAS (EM BREVE)',
+    label: 'TORRE DA CONVICÇÃO',
     xPct: 38,
     yPct: 67,
     unlocked: false,
-    subtitle: 'Colina dos Caídos — Fase 3',
+    subtitle: 'Ato III — Em Breve',
+    lore: 'Ruínas amaldiçoadas onde hereges, inquisidores e apóstolos se reúnem sob o eclipse.',
   },
   {
     id: 'praia_eclipse',
-    label: 'PRAIA DO ECLIPSE (EM BREVE)',
+    label: 'MAR DO ECLIPSE',
     xPct: 88,
     yPct: 73,
     unlocked: false,
-    subtitle: 'Chefe Final — Apóstolo da Noite',
+    subtitle: 'Ato IV — Em Breve',
+    lore: 'Fronteira sangrenta dominada por um Apóstolo da Mão de Deus.',
   },
 ];
 
@@ -66,15 +78,18 @@ export class WorldMapModal {
     const header = document.createElement('div');
     header.className = 'world-map-header';
     header.innerHTML = `
-      <div>
-        <h1>BERSERK 2.5D — MAPA DE MIDLAND</h1>
-        <p>Terras da Condenação • Selecione a <strong>Casa do Ferreiro (Godo)</strong> para entrar na Zona Segura</p>
+      <div class="world-map-title-wrap">
+        ${BRAND_SVG}
+        <div>
+          <h1>Mapa de Midland — Terras da Condenação</h1>
+          <p>Escolha seu destino • O <strong>Vale de Godo</strong> permanece protegido pela aura antiga dos elfos</p>
+        </div>
       </div>
     `;
     if (!opts.isInitialEntry) {
       const closeBtn = document.createElement('button');
       closeBtn.className = 'gothic-btn';
-      closeBtn.textContent = 'Voltar à Forja [ESC]';
+      closeBtn.textContent = 'Voltar ao Vale [ESC]';
       closeBtn.onclick = () => {
         this.close();
         opts.onClose?.();
@@ -94,13 +109,26 @@ export class WorldMapModal {
       imgWrap.appendChild(img);
     }
 
+    const footer = document.createElement('div');
+    footer.className = 'world-map-footer';
+    const brief = document.createElement('div');
+    brief.className = 'map-region-brief';
+    const setBrief = (pin: MapRegionPin) => {
+      brief.innerHTML = `
+        <div class="map-region-brief-title">${pin.subtitle}</div>
+        <div class="map-region-brief-desc">${pin.lore}</div>
+      `;
+    };
+    setBrief(MIDLAND_PINS[0]);
+
     for (const pin of MIDLAND_PINS) {
       const btn = document.createElement('button');
       btn.className = `map-pin ${pin.unlocked ? 'unlocked' : 'locked'}`;
       btn.style.left = `${pin.xPct}%`;
       btn.style.top = `${pin.yPct}%`;
       btn.title = pin.subtitle;
-      btn.textContent = pin.unlocked ? `⚔ ${pin.label}` : `🔒 ${pin.label}`;
+      btn.textContent = pin.unlocked ? `✦ ${pin.label}` : `◆ ${pin.label} (BLOQUEADO)`;
+      btn.onmouseenter = () => setBrief(pin);
       if (pin.unlocked) {
         btn.onclick = () => {
           this.close();
@@ -112,23 +140,16 @@ export class WorldMapModal {
 
     stage.appendChild(imgWrap);
 
-    const footer = document.createElement('div');
-    footer.className = 'world-map-footer';
-    footer.innerHTML = `
-      <span style="color:#b8ad9b;font-size:14px;">
-        <strong>Zona Segura Ativa:</strong> Converse com Godo, Rickert, Erica e Puck, encontre os baús de lore e teste sua lâmina no pátio.
-      </span>
-    `;
     const enterBtn = document.createElement('button');
     enterBtn.className = 'gothic-btn primary';
     enterBtn.textContent = opts.isInitialEntry
-      ? 'Entrar na Casa do Ferreiro (Zona Segura)'
-      : 'Continuar na Casa do Ferreiro';
+      ? 'Entrar no Vale de Godo'
+      : 'Continuar no Vale de Godo';
     enterBtn.onclick = () => {
       this.close();
       opts.onEnterForge();
     };
-    footer.appendChild(enterBtn);
+    footer.append(brief, enterBtn);
 
     card.append(header, stage, footer);
     overlay.appendChild(card);
