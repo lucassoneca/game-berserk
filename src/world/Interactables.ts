@@ -70,8 +70,8 @@ export class WorldInteractables {
 
   constructor() {
     this.dummy = {
-      x: 1125,
-      y: 905,
+      x: 1935,
+      y: 1090,
       wobbleAngle: 0,
       wobbleVel: 0,
       flashTimer: 0,
@@ -84,9 +84,9 @@ export class WorldInteractables {
     this.chests = [
       {
         id: 'chest_forge',
-        x: 615,
-        y: 915,
-        locationName: 'Pátio da Forja',
+        x: 560,
+        y: 1210,
+        locationName: 'Vale de Godo',
         rewardItem: 'whetstone',
         rewardGold: 25,
         state: 'closed',
@@ -94,9 +94,9 @@ export class WorldInteractables {
       },
       {
         id: 'chest_cave',
-        x: 685,
-        y: 350,
-        locationName: 'Entrada da Caverna',
+        x: 1465,
+        y: 470,
+        locationName: 'Caverna dos Elfos',
         rewardItem: 'black_cloak',
         rewardGold: 35,
         state: 'closed',
@@ -104,9 +104,9 @@ export class WorldInteractables {
       },
       {
         id: 'chest_memorial',
-        x: 715,
-        y: 1335,
-        locationName: 'Cemitério das Espadas',
+        x: 825,
+        y: 1850,
+        locationName: 'Colina das Espadas',
         rewardItem: 'behelit',
         rewardGold: 45,
         state: 'closed',
@@ -114,9 +114,9 @@ export class WorldInteractables {
       },
       {
         id: 'chest_forest',
-        x: 1865,
-        y: 1020,
-        locationName: 'Clareira da Floresta',
+        x: 2475,
+        y: 1350,
+        locationName: 'Estrada de Midland',
         rewardItem: 'brand_pendant',
         rewardGold: 45,
         state: 'closed',
@@ -126,12 +126,12 @@ export class WorldInteractables {
 
     // Destructible War/Mine Carts scattering gold & EXP crystals for forging upgrades
     const cartPositions: Array<[number, number]> = [
-      [485, 515],
-      [755, 520],
-      [1235, 765],
-      [920, 1145],
-      [1405, 965],
-      [1745, 750],
+      [960, 560],
+      [1520, 610],
+      [1945, 910],
+      [1245, 1610],
+      [1925, 1345],
+      [2420, 995],
     ];
     this.carts = cartPositions.map(([x, y], i) => ({
       id: `cart_${i}`,
@@ -152,18 +152,18 @@ export class WorldInteractables {
         name: 'Altar de Sacrifício',
         prompt: '[E] Inspecionar Altar de Sacrifício',
         spriteKey: 'prop_altar',
-        x: 1920,
-        y: 445,
-        scale: 0.78,
+        x: 2480,
+        y: 540,
+        scale: 0.8,
       },
       {
         id: 'midland_exit',
         name: 'Barreira Demoníaca — Saída para Midland',
         prompt: '[E] Abrir Mapa de Midland',
         spriteKey: 'vfx_fogo_marca',
-        x: 2045,
-        y: 845,
-        scale: 0.95,
+        x: 2660,
+        y: 1140,
+        scale: 0.92,
       },
     ];
   }

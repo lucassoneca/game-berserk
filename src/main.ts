@@ -1,5 +1,6 @@
 import './styles.css';
 import { ItemId, getItemStageName } from './data/items';
+import { MEMORY_MAP, MemoryId } from './data/memories';
 import { AssetManager } from './engine/AssetManager';
 import { AudioSynth } from './engine/AudioSynth';
 import { Camera } from './engine/Camera';
@@ -450,7 +451,29 @@ class BerserkSafeZoneGame {
           onSaveGame: () => {
             this.player.save();
             this.audio.playChestOpen();
-            this.hud.showToast('Progresso salvo na Casa do Ferreiro!');
+            this.hud.showToast('Progresso salvo no Vale de Godo!');
+          },
+          onCalmWithCasca: () => {
+            this.player.restoreSanityWithCasca(false);
+            this.player.save();
+            this.audio.playHealShimmer();
+            this.vfx.spawnElfDust(this.player.x, this.player.y - 30, 14);
+            this.hud.showToast('Sanidade restaurada a 100% ao lado de Casca.');
+          },
+          onReceiveCascaBlessing: () => {
+            this.player.restoreSanityWithCasca(true);
+            this.player.save();
+            this.audio.playHealShimmer();
+            this.vfx.spawnElfDust(this.player.x, this.player.y - 30, 18);
+            this.hud.showToast('Promessa da Caverna: +2.5s Fúria Segura, +10% Crítico e -50% perda de Sanidade!');
+          },
+          onUnlockMemory: (id: MemoryId) => {
+            if (!this.player.unlockMemory(id)) return;
+            const mem = MEMORY_MAP[id];
+            this.player.save();
+            this.audio.playHealShimmer();
+            this.vfx.spawnElfDust(this.player.x, this.player.y - 35, 22);
+            this.hud.showToast(`Memória Relembrada: ${mem.title} (${mem.bonusText})`);
           },
           onClose: () => {
             this.input.uiBlocksInput = false;
@@ -632,6 +655,18 @@ class BerserkSafeZoneGame {
         (heal) => {
           this.vfx.spawnElfDust(this.player.x, this.player.y, 6);
           this.vfx.spawnFloatingText(`+${heal} HP`, this.player.x, this.player.y - 84, '#7ce8ff', 15);
+        },
+        (selfDmg) => {
+          this.camera.shake(3.5, 0.14);
+          this.vfx.spawnSparkBurst(this.player.x, this.player.y - 34, 8, '#c91c2b');
+          this.vfx.spawnFloatingText(
+            `-${selfDmg} HP (Besta!)`,
+            this.player.x,
+            this.player.y - 96,
+            '#ff4252',
+            15,
+            true
+          );
         }
       );
       // Kick up continuous dirt/dust puffs along the ground while rolling or sprinting
@@ -818,11 +853,11 @@ class BerserkSafeZoneGame {
             c.globalCompositeOperation = 'lighter';
             this.assets.drawBottomCenter(c, 'vfx_aura_espinhos', s.x, s.y + 18, {
               scale: 0.7 * pulse,
-              alpha: 0.65,
+              alpha: 0.36,
             });
             this.assets.drawBottomCenter(c, s.spriteKey, s.x, s.y - 6, {
               scale: s.scale * pulse,
-              alpha: 0.92,
+              alpha: 0.68,
             });
             c.restore();
             c.save();
@@ -894,7 +929,7 @@ class BerserkSafeZoneGame {
     for (const npc of this.npcs) {
       const isFocused = this.activeFocus?.kind === 'npc' && this.activeFocus.npc.id === npc.id;
       renderList.push({
-        sortY: npc.y,
+        sortY: npc.id === 'puck' ? npc.y + 16 : npc.y,
         draw: (c) => npc.render(c, this.assets, this.time, isFocused),
       });
     }
@@ -914,47 +949,35 @@ class BerserkSafeZoneGame {
     // VFX & Particles pass
     this.vfx.renderWorld(ctx, this.assets);
 
-    // Dynamic Point Lights (Forge Hearth, Braziers, Erica's Lantern, Puck's Cyan Glow, Midland Barrier, Muzzle Flash)
+    // Dynamic Point Lights (Forge Hearth, Braziers, Erica's Lantern, Midland Barrier, Muzzle Flash)
     const dynamicLights: PointLight[] = [...this.map.staticLights];
-    const puck = this.npcs.find((n) => n.id === 'puck');
-    if (puck) {
-      dynamicLights.push({
-        x: puck.x,
-        y: puck.y - 52,
-        radius: 105,
-        color: 'rgba(115, 228, 255, {A})',
-        intensity: 0.28,
-        flickerSpeed: 5.5,
-        flickerAmp: 0.12,
-      });
-    }
-    // Midland barrier crimson glow
+    // Midland barrier crimson glow (minimal)
     dynamicLights.push({
-      x: 2045,
-      y: 805,
-      radius: 185,
+      x: 2660,
+      y: 1105,
+      radius: 105,
       color: 'rgba(225, 34, 48, {A})',
-      intensity: 0.34,
+      intensity: 0.1,
       flickerSpeed: 4.2,
-      flickerAmp: 0.15,
+      flickerAmp: 0.1,
     });
-    // Altar glow
+    // Altar glow (minimal)
     dynamicLights.push({
-      x: 1920,
-      y: 410,
-      radius: 140,
+      x: 2480,
+      y: 505,
+      radius: 85,
       color: 'rgba(210, 42, 42, {A})',
-      intensity: 0.25,
+      intensity: 0.08,
       flickerSpeed: 5.0,
-      flickerAmp: 0.12,
+      flickerAmp: 0.08,
     });
     if (this.muzzleFlashLight) {
       dynamicLights.push({
         x: this.muzzleFlashLight.x,
         y: this.muzzleFlashLight.y,
-        radius: 220,
+        radius: 135,
         color: 'rgba(255, 165, 62, {A})',
-        intensity: 0.65,
+        intensity: 0.22,
       });
     }
 
@@ -964,8 +987,11 @@ class BerserkSafeZoneGame {
     ctx.restore();
 
     // 2. SCREEN SPACE ATMOSPHERE & HUD PASS
-    const rageRatio =
+    const baseRageRatio =
       this.player.rageActiveTimer > 0 ? Math.min(1, this.player.rageActiveTimer / 1.5) : 0;
+    const rageRatio = this.player.isBeastUnleashed()
+      ? Math.min(1.25, baseRageRatio * 1.25)
+      : baseRageRatio;
     this.lighting.renderScreenAtmosphere(ctx, this.camera, rageRatio);
 
     if (this.started) {

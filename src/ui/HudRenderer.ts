@@ -181,15 +181,15 @@ export class HudManager {
     const hpRatio = Math.max(0, Math.min(1, player.hp / player.maxHp));
     const rageRatio =
       player.rageActiveTimer > 0
-        ? player.rageActiveTimer / player.rageDuration
+        ? Math.min(1, player.rageActiveTimer / player.getEffectiveRageDuration())
         : player.rage / player.maxRage;
 
-    // Dark iron backdrop
+    // Dark iron backdrop (expanded slightly to include Sanity readout)
     ctx.fillStyle = 'rgba(11, 11, 15, 0.84)';
     ctx.strokeStyle = '#6b563e';
     ctx.lineWidth = 1.5;
-    ctx.fillRect(px, py, 272, 92);
-    ctx.strokeRect(px, py, 272, 92);
+    ctx.fillRect(px, py, 286, 104);
+    ctx.strokeRect(px, py, 286, 104);
 
     // Draw restored Skull Crest & Bars Frame scaled cleanly, with live bar fill overlays
     const barAsset = this.assets.get('hud_barra_vida');
@@ -220,15 +220,36 @@ export class HudManager {
     ctx.fillStyle = player.rageActiveTimer > 0 ? '#ff3c3c' : '#e09a2b';
     ctx.fillRect(rTrackX, rTrackY, Math.round(rTrackW * rageRatio), rTrackH);
 
-    // Numeric HP / Level / Gold stats on right side of panel
+    // Sanity bar cleanly tucked under the skull crest frame
+    const sanRatio = Math.max(0, Math.min(1, player.getSanityRatio()));
+    const sanCritical = sanRatio < 0.25;
+    const sTrackX = px + 14;
+    const sTrackY = py + 84;
+    const sTrackW = 166;
+    const sTrackH = 9;
+    ctx.fillStyle = '#12131c';
+    ctx.fillRect(sTrackX, sTrackY, sTrackW, sTrackH);
+    ctx.fillStyle = sanCritical
+      ? Math.sin(nowSec * 10) > 0
+        ? '#e03142'
+        : '#7d1824'
+      : player.cascaBlessing
+        ? '#c9a4e6'
+        : '#7ba6cc';
+    ctx.fillRect(sTrackX, sTrackY, Math.round(sTrackW * sanRatio), sTrackH);
+    ctx.strokeStyle = sanCritical ? 'rgba(224, 56, 72, 0.85)' : 'rgba(130, 108, 80, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sTrackX, sTrackY, sTrackW, sTrackH);
+
+    // Numeric HP / Level / Sanity / Gold stats on right side of panel
     ctx.font = '700 12px Cinzel, Georgia, serif';
     ctx.fillStyle = '#f2e6cf';
     ctx.textAlign = 'left';
-    ctx.fillText(`NV. ${player.level}`, px + 194, py + 26);
+    ctx.fillText(`NV. ${player.level}`, px + 194, py + 23);
 
     ctx.font = '600 12px "Crimson Text", Georgia, serif';
     ctx.fillStyle = '#f0a6a6';
-    ctx.fillText(`HP ${Math.round(player.hp)}/${player.maxHp}`, px + 194, py + 45);
+    ctx.fillText(`HP ${Math.round(player.hp)}/${player.maxHp}`, px + 194, py + 39);
 
     ctx.fillStyle = player.rageActiveTimer > 0 ? '#ff6969' : '#e5b967';
     ctx.fillText(
@@ -236,20 +257,29 @@ export class HudManager {
         ? `FÚRIA ${player.rageActiveTimer.toFixed(1)}s`
         : `FÚRIA ${Math.round(player.rage)}%`,
       px + 194,
-      py + 62
+      py + 55
+    );
+
+    ctx.fillStyle = sanCritical ? '#ff5468' : player.cascaBlessing ? '#dfbeff' : '#9cc3e6';
+    ctx.fillText(
+      sanCritical
+        ? `SAN ${Math.round(player.sanity)}! BESTA`
+        : `SAN ${Math.round(player.sanity)}/${player.maxSanity}${player.cascaBlessing ? ' ★' : ''}`,
+      px + 194,
+      py + 71
     );
 
     // Gold coin icon + count
     const coinAsset = this.assets.get('drop_moedas');
     if (coinAsset) {
-      ctx.drawImage(coinAsset.image, px + 192, py + 68, 17, 17);
+      ctx.drawImage(coinAsset.image, px + 192, py + 79, 17, 17);
     }
     ctx.font = '700 13px Cinzel, Georgia, serif';
     ctx.fillStyle = '#f3cd70';
-    ctx.fillText(`${player.gold}`, px + 213, py + 81);
+    ctx.fillText(`${player.gold}`, px + 213, py + 92);
 
     // Active status emblems beside HP panel (Behelit / Brand of Sacrifice)
-    let badgeX = px + 280;
+    let badgeX = px + 294;
     if (player.getItemLevel('brand_pendant') > 0) {
       const b = this.assets.get('hud_sangramento');
       if (b) {
@@ -266,16 +296,16 @@ export class HudManager {
 
     // 2. ZONE BANNER (Below HP panel)
     ctx.fillStyle = 'rgba(11, 11, 15, 0.72)';
-    ctx.fillRect(px, py + 98, 272, 38);
+    ctx.fillRect(px, py + 110, 286, 38);
     ctx.strokeStyle = 'rgba(130, 102, 68, 0.55)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(px, py + 98, 272, 38);
+    ctx.strokeRect(px, py + 110, 286, 38);
     ctx.font = '700 11px Cinzel, Georgia, serif';
     ctx.fillStyle = '#d6ad60';
-    ctx.fillText(zone.name, px + 10, py + 114);
+    ctx.fillText(zone.name, px + 10, py + 126);
     ctx.font = '600 11px "Crimson Text", Georgia, serif';
     ctx.fillStyle = '#a59c8d';
-    ctx.fillText(zone.subtitle, px + 10, py + 129);
+    ctx.fillText(zone.subtitle, px + 10, py + 141);
 
     // 3. TRAINING DUMMY LIVE DPS READOUT (appears cleanly if player is testing near yard)
     const dummyDps = interactables.getDummyDps(nowSec);
@@ -318,12 +348,12 @@ export class HudManager {
     const sx = mmW / map.width;
     const sy = mmH / map.height;
 
-    // Stream line on minimap
+    // Stream line on minimap (dynamic from ForgeMap)
     ctx.strokeStyle = 'rgba(54, 98, 122, 0.75)';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(mmX + 1650 * sx, mmY);
-    ctx.lineTo(mmX + 1460 * sx, mmY + mmH);
+    ctx.moveTo(mmX + map.getStreamCenterX(0) * sx, mmY);
+    ctx.lineTo(mmX + map.getStreamCenterX(map.height) * sx, mmY + mmH);
     ctx.stroke();
 
     // Unopened chests (amber diamonds)
@@ -333,18 +363,29 @@ export class HudManager {
       ctx.fillRect(mmX + c.x * sx - 2.5, mmY + c.y * sy - 2.5, 5, 5);
     }
 
-    // Midland Exit portal (crimson dot)
-    ctx.fillStyle = '#df2c35';
-    ctx.beginPath();
-    ctx.arc(mmX + 2045 * sx, mmY + 845 * sy, 4, 0, Math.PI * 2);
-    ctx.fill();
+    // Midland Exit portal (crimson dot — dynamic from shrine)
+    const midlandShrine = interactables.shrines.find((s) => s.id === 'midland_exit');
+    if (midlandShrine) {
+      ctx.fillStyle = '#df2c35';
+      ctx.beginPath();
+      ctx.arc(mmX + midlandShrine.x * sx, mmY + midlandShrine.y * sy, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Passive Helper NPCs (emerald/cyan dots)
+    // Passive Helper NPCs (emerald/cyan/rose dots + gold ring on Casca when a Memory is ready)
+    const readyMemories = player.getReadyMemoryCount(interactables.chests.length);
     for (const n of npcs) {
-      ctx.fillStyle = n.id === 'puck' ? '#7ce8ff' : '#7ae393';
+      ctx.fillStyle = n.id === 'puck' ? '#7ce8ff' : n.id === 'casca' ? '#e8a8d0' : '#7ae393';
       ctx.beginPath();
       ctx.arc(mmX + n.x * sx, mmY + n.y * sy, 3, 0, Math.PI * 2);
       ctx.fill();
+      if (n.id === 'casca' && readyMemories > 0) {
+        ctx.strokeStyle = '#ffd97a';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(mmX + n.x * sx, mmY + n.y * sy, 5.2 + Math.sin(nowSec * 5) * 1.1, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // Guts player dot (bright white with red ring)
@@ -358,7 +399,7 @@ export class HudManager {
 
     ctx.font = '700 9px Cinzel, Georgia, serif';
     ctx.fillStyle = '#b9ab94';
-    ctx.fillText('CASA DO FERREIRO', mmX + 6, mmY + 12);
+    ctx.fillText('VALE DE GODO', mmX + 6, mmY + 12);
 
     // 5. CONTEXTUAL INTERACTION PROMPT (Bottom Center)
     if (activePrompt) {

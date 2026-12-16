@@ -54,12 +54,12 @@ export class PassiveNpcEntity {
       this.facingLeft = playerX < this.x;
     }
 
-    // Godo occasionally generates hot anvil sparks next to his station
+    // Godo occasionally generates hot anvil sparks next to his forge anvil
     if (this.def.id === 'godo') {
       this.anvilSparkTimer -= dt;
       if (this.anvilSparkTimer <= 0) {
         this.anvilSparkTimer = 2.6 + Math.random() * 2.2;
-        vfx.spawnSparkBurst(this.x + 76, this.y - 12, 7, '#ff9d3b');
+        vfx.spawnSparkBurst(this.x - 42, this.y - 88, 6, '#ff9d3b');
       }
     }
 
@@ -106,6 +106,9 @@ export class PassiveNpcEntity {
       ctx.restore();
     }
 
+    const spriteInfo = assets.get(this.def.spriteKey);
+    const drawnH = (spriteInfo?.height ?? 160) * this.def.scale;
+
     assets.drawBottomCenter(ctx, this.def.spriteKey, this.x, this.y + hoverY, {
       scaleX: this.def.scale,
       scaleY: this.def.scale * breatheY,
@@ -113,13 +116,22 @@ export class PassiveNpcEntity {
     });
 
     // Subtle nameplate & role tag above NPC head
-    const headY = this.y - (isPuck ? 105 : 138);
+    const headY = this.y + hoverY - drawnH - 12;
     ctx.save();
     ctx.textAlign = 'center';
     ctx.font = '700 13px Cinzel, Georgia, serif';
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
-    const labelColor = isPuck ? '#8ef0ff' : isHighlighted ? '#ffe099' : '#d8c59e';
+    const isCasca = this.def.id === 'casca';
+    const labelColor = isPuck
+      ? '#8ef0ff'
+      : isCasca
+        ? isHighlighted
+          ? '#ffe5f4'
+          : '#e6c9dc'
+        : isHighlighted
+          ? '#ffe099'
+          : '#d8c59e';
     ctx.strokeText(this.def.name, this.x, headY);
     ctx.fillStyle = labelColor;
     ctx.fillText(this.def.name, this.x, headY);

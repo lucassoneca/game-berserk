@@ -1,4 +1,5 @@
 import { ITEM_ORDER, ItemId, LORE_ITEMS } from '../data/items';
+import { MEMORY_FRAGMENTS, MEMORY_MAP, MemoryId } from '../data/memories';
 import { AssetManager } from '../engine/AssetManager';
 
 export type HeroAnimState = 'idle' | 'walk' | 'attack' | 'cannon' | 'rage' | 'roll';
@@ -16,6 +17,10 @@ export interface PlayerSaveData {
   gold: number;
   exp: number;
   level: number;
+  sanity?: number;
+  cascaBlessing?: boolean;
+  unlockedMemories?: MemoryId[];
+  defeatedBosses?: string[];
   items: Record<ItemId, number>;
   openedChests: string[];
   puckFollowing: boolean;
@@ -24,8 +29,8 @@ export interface PlayerSaveData {
 const SAVE_KEY = 'berserk_25d_forge_save_v1';
 
 export class Player {
-  x = 925;
-  y = 895;
+  x = 1220;
+  y = 1140;
   readonly radius = 22;
 
   facingLeft = false;
@@ -33,6 +38,9 @@ export class Player {
 
   hp = 140;
   maxHp = 140;
+  sanity = 75;
+  maxSanity = 100;
+  cascaBlessing = false;
   rage = 65; // Start partially charged so player can test Berserker Rage easily
   maxRage = 100;
   rageActiveTimer = 0;
@@ -55,6 +63,8 @@ export class Player {
   };
 
   openedChests = new Set<string>();
+  unlockedMemories = new Set<MemoryId>();
+  defeatedBosses = new Set<string>();
   puckFollowing = true;
 
   // Animation & Action timers
@@ -81,6 +91,7 @@ export class Player {
   private afterimageAcc = 0;
 
   private regenAcc = 0;
+  private beastDrainAcc = 0;
   private moveSpeedBase = 235;
   private isMoving = false;
 
@@ -127,7 +138,88 @@ export class Player {
     const base = 0.14;
     const behelit = this.getItemLevel('behelit') * 0.15;
     const rage = this.rageActiveTimer > 0 ? 0.2 : 0;
-    return Math.min(0.85, base + behelit + rage);
+    const mentalClarity = this.getSanityRatio() >= 0.8 ? 0.05 : 0;
+    const cascaBonus = this.cascaBlessing ? 0.1 : 0;
+    return Math.min(0.88, base + behelit + rage + mentalClarity + cascaBonus);
+  }
+
+  getSanityRatio(): number {
+    return this.maxSanity > 0 ? this.sanity / this.maxSanity : 1;
+  }
+
+  getMentalResistance(): number {
+    let resist = 0;
+    for (const id of this.unlockedMemories) {
+      resist += MEMORY_MAP[id]?.mentalResistBonus ?? 0;
+    }
+    return Math.min(0.75, resist);
+  }
+
+  getEffectiveRageDuration(): number {
+    let bonus = this.cascaBlessing ? 2.5 : 0;
+    for (const id of this.unlockedMemories) {
+      bonus += MEMORY_MAP[id]?.safeRageBonusSec ?? 0;
+    }
+    return this.rageDuration + bonus;
+  }
+
+  isBeastUnleashed(): boolean {
+    return this.rageActiveTimer > 0 && this.getSanityRatio() < 0.25;
+  }
+
+  recalculateDerivedCaps(): void {
+    let memSanity = 0;
+    let memHp = 0;
+    for (const id of this.unlockedMemories) {
+      const def = MEMORY_MAP[id];
+      if (!def) continue;
+      memSanity += def.maxSanityBonus;
+      memHp += def.maxHpBonus;
+    }
+    this.maxSanity = 100 + memSanity;
+    this.maxHp = 140 + (this.level - 1) * 15 + memHp;
+    this.sanity = Math.min(this.sanity, this.maxSanity);
+    this.hp = Math.min(this.hp, this.maxHp);
+  }
+
+  unlockMemory(id: MemoryId): boolean {
+    if (this.unlockedMemories.has(id)) return false;
+    const def = MEMORY_MAP[id];
+    if (!def) return false;
+    this.unlockedMemories.add(id);
+    this.recalculateDerivedCaps();
+    if (def.maxHpBonus > 0) {
+      this.hp = Math.min(this.maxHp, this.hp + def.maxHpBonus);
+    }
+    this.sanity = this.maxSanity;
+    return true;
+  }
+
+  getReadyMemoryCount(totalChests: number): number {
+    let ready = 0;
+    for (const m of MEMORY_FRAGMENTS) {
+      if (this.unlockedMemories.has(m.id)) continue;
+      if (
+        m.isEligible({
+          level: this.level,
+          openedChests: this.openedChests,
+          cascaBlessing: this.cascaBlessing,
+          defeatedBosses: this.defeatedBosses,
+          totalChests,
+        })
+      ) {
+        ready++;
+      }
+    }
+    return ready;
+  }
+
+  restoreSanityWithCasca(grantBlessing = false): void {
+    this.sanity = this.maxSanity;
+    this.beastDrainAcc = 0;
+    if (grantBlessing) {
+      this.cascaBlessing = true;
+    }
   }
 
   getCannonCooldownMax(): number {
@@ -154,7 +246,7 @@ export class Player {
       this.exp -= this.expToNext;
       this.level++;
       this.expToNext = Math.round(this.expToNext * 1.35);
-      this.maxHp += 15;
+      this.recalculateDerivedCaps();
       this.hp = this.maxHp;
       leveled = true;
     }
@@ -168,8 +260,9 @@ export class Player {
 
   activateRage(): boolean {
     if (this.rageActiveTimer > 0 || this.rage < 30) return false;
-    this.rageActiveTimer = this.rageDuration;
+    this.rageActiveTimer = this.getEffectiveRageDuration();
     this.rage = 0;
+    this.beastDrainAcc = 0;
     return true;
   }
 
@@ -266,7 +359,8 @@ export class Player {
     moveX: number,
     moveY: number,
     resolvePos: (x: number, y: number, r: number) => { x: number; y: number },
-    onElfRegen?: (amount: number) => void
+    onElfRegen?: (amount: number) => void,
+    onBeastDamage?: (amount: number) => void
   ): void {
     this.animTimer += dt;
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
@@ -284,7 +378,29 @@ export class Player {
 
     if (this.rageActiveTimer > 0) {
       this.rageActiveTimer = Math.max(0, this.rageActiveTimer - dt);
+      // Berserker Rage wears down Guts' mental sanity (reduced by Mental Resistance & Casca's blessing)
+      const resistMult = 1 - this.getMentalResistance();
+      const cascaMult = this.cascaBlessing ? 0.5 : 1.0;
+      const drainRate = 5.5 * resistMult * cascaMult;
+      this.sanity = Math.max(0, this.sanity - dt * drainRate);
+
+      // Beast of Darkness backlash: when Sanity drops below 25%, Rage consumes Guts' own HP!
+      if (this.getSanityRatio() < 0.25) {
+        this.beastDrainAcc += dt;
+        if (this.beastDrainAcc >= 1.0) {
+          this.beastDrainAcc -= 1.0;
+          const selfDmg = 6;
+          if (this.hp > 1) {
+            const actual = Math.min(selfDmg, this.hp - 1);
+            this.hp = Math.max(1, this.hp - actual);
+            onBeastDamage?.(actual);
+          }
+        }
+      } else {
+        this.beastDrainAcc = 0;
+      }
     } else {
+      this.beastDrainAcc = 0;
       // Gentle passive rage charge in Safe Zone so player can showcase Berserker Rage anytime
       this.rage = Math.min(this.maxRage, this.rage + dt * 3.5);
     }
@@ -480,6 +596,10 @@ export class Player {
         gold: this.gold,
         exp: this.exp,
         level: this.level,
+        sanity: Math.round(this.sanity),
+        cascaBlessing: this.cascaBlessing,
+        unlockedMemories: Array.from(this.unlockedMemories),
+        defeatedBosses: Array.from(this.defeatedBosses),
         items: { ...this.items },
         openedChests: Array.from(this.openedChests),
         puckFollowing: this.puckFollowing,
@@ -499,9 +619,17 @@ export class Player {
       if (typeof parsed.exp === 'number') this.exp = parsed.exp;
       if (typeof parsed.level === 'number') {
         this.level = Math.max(1, parsed.level);
-        this.maxHp = 140 + (this.level - 1) * 15;
-        this.hp = this.maxHp;
       }
+      if (Array.isArray(parsed.unlockedMemories)) {
+        this.unlockedMemories = new Set(
+          parsed.unlockedMemories.filter((id): id is MemoryId => id in MEMORY_MAP)
+        );
+      }
+      if (Array.isArray(parsed.defeatedBosses)) {
+        this.defeatedBosses = new Set(parsed.defeatedBosses);
+      }
+      this.recalculateDerivedCaps();
+      this.hp = this.maxHp;
       if (parsed.items) {
         for (const id of ITEM_ORDER) {
           if (typeof parsed.items[id] === 'number') {
@@ -514,6 +642,12 @@ export class Player {
       }
       if (typeof parsed.puckFollowing === 'boolean') {
         this.puckFollowing = parsed.puckFollowing;
+      }
+      if (typeof parsed.sanity === 'number') {
+        this.sanity = Math.max(0, Math.min(this.maxSanity, parsed.sanity));
+      }
+      if (typeof parsed.cascaBlessing === 'boolean') {
+        this.cascaBlessing = parsed.cascaBlessing;
       }
     } catch {
       // ignore corrupted save

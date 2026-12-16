@@ -1,4 +1,5 @@
 import { ItemId, LORE_ITEMS, getItemIconKey, getItemStageName } from '../data/items';
+import { MEMORY_FRAGMENTS, MemoryId } from '../data/memories';
 import { NPCS, NpcId } from '../data/npcs';
 import { AssetManager } from '../engine/AssetManager';
 import { Player } from '../gameplay/Player';
@@ -9,6 +10,9 @@ export interface ModalActions {
   onRestAndHeal: () => void;
   onTogglePuckFollow: () => void;
   onSaveGame: () => void;
+  onCalmWithCasca: () => void;
+  onReceiveCascaBlessing: () => void;
+  onUnlockMemory: (id: MemoryId) => void;
   onClose: () => void;
 }
 
@@ -148,13 +152,13 @@ export class NpcDialogModal {
       saveCard.className = 'service-card';
       saveCard.innerHTML = `
         <div class="service-card-head">
-          <div class="service-card-icon"><img src="${this.assets.get('poi_casa_forja_godo')?.src ?? ''}" alt="Salvar" /></div>
+          <div class="service-card-icon"><img src="${this.assets.get('poi_chale_erica')?.src ?? ''}" alt="Salvar" /></div>
           <div>
             <div class="service-card-title">Guardar Equipamentos</div>
             <div class="service-card-lvl">Progresso Local</div>
           </div>
         </div>
-        <div class="service-card-effect">Salva seu ouro, nível, baús abertos e todas as melhorias feitas na Casa do Ferreiro.</div>
+        <div class="service-card-effect">Salva seu ouro, nível, baús abertos e todas as melhorias feitas no Vilarejo das Fadas.</div>
       `;
       const saveBtn = document.createElement('button');
       saveBtn.className = 'gothic-btn';
@@ -173,7 +177,7 @@ export class NpcDialogModal {
           <div class="service-card-icon"><img src="${portraitSrc}" alt="Puck" /></div>
           <div>
             <div class="service-card-title">Companheiro de Exploração</div>
-            <div class="service-card-lvl">${player.puckFollowing ? 'Seguindo Guts' : 'Aguardando na Forja'}</div>
+            <div class="service-card-lvl">${player.puckFollowing ? 'Seguindo Guts' : 'Aguardando no Santuário'}</div>
           </div>
         </div>
         <div class="service-card-effect">
@@ -183,16 +187,121 @@ export class NpcDialogModal {
       `;
       const toggleBtn = document.createElement('button');
       toggleBtn.className = 'gothic-btn primary';
-      toggleBtn.textContent = player.puckFollowing ? 'Aguardar na Forja' : 'Seguir Guts pelo Vale';
+      toggleBtn.textContent = player.puckFollowing ? 'Aguardar no Santuário' : 'Seguir Guts pelo Vale';
       toggleBtn.onclick = () => {
         actions.onTogglePuckFollow();
         this.openNpc(npcId, player, actions, totalChests);
       };
       compCard.appendChild(toggleBtn);
       grid.appendChild(compCard);
+    } else if (npcId === 'casca') {
+      const caveSrc = this.assets.get('poi_entrada_caverna')?.src ?? portraitSrc;
+      const sanPct = Math.round(player.getSanityRatio() * 100);
+      const resistPct = Math.round(player.getMentalResistance() * 100);
+      const safeRageSec = player.getEffectiveRageDuration().toFixed(1);
+
+      const calmCard = document.createElement('div');
+      calmCard.className = 'service-card';
+      calmCard.innerHTML = `
+        <div class="service-card-head">
+          <div class="service-card-icon"><img src="${portraitSrc}" alt="Sanidade" /></div>
+          <div>
+            <div class="service-card-title">Âncora contra a Besta das Trevas</div>
+            <div class="service-card-lvl">Sanidade: ${Math.round(player.sanity)} / ${player.maxSanity} (${sanPct}%)${sanPct < 25 ? ' • RISCO DE AUTO-DANO!' : ''}</div>
+          </div>
+        </div>
+        <div class="service-card-lore">“Enquanto ela estiver viva e segura nesta caverna, a Besta das Trevas não vai devorar minha mente.”</div>
+        <div class="service-card-effect">Restaura <strong>100% da Sanidade</strong>. Se a Sanidade cair abaixo de <strong>25%</strong>, a Fúria Berserker passa a drenar <strong>6 HP/s</strong> do próprio Guts. Com Sanidade ≥ 80%, Guts ganha +5% de Crítico.</div>
+      `;
+      const calmBtn = document.createElement('button');
+      calmBtn.className = `gothic-btn ${player.sanity < player.maxSanity ? 'primary' : ''}`;
+      calmBtn.textContent =
+        player.sanity >= player.maxSanity ? 'Mente Serena (100%)' : 'Acalmar a Besta ao Lado de Casca';
+      calmBtn.disabled = player.sanity >= player.maxSanity;
+      calmBtn.onclick = () => {
+        actions.onCalmWithCasca();
+        this.openNpc(npcId, player, actions, totalChests);
+      };
+      calmCard.appendChild(calmBtn);
+
+      const blessCard = document.createElement('div');
+      blessCard.className = 'service-card';
+      blessCard.innerHTML = `
+        <div class="service-card-head">
+          <div class="service-card-icon"><img src="${caveSrc}" alt="Promessa da Caverna" /></div>
+          <div>
+            <div class="service-card-title">Promessa da Caverna</div>
+            <div class="service-card-lvl">${player.cascaBlessing ? `Ativa • Fúria Segura: ${safeRageSec}s • Resist. Mental: ${resistPct}%` : `Vínculo Mental • Fúria Atual: ${safeRageSec}s`}</div>
+          </div>
+        </div>
+        <div class="service-card-lore">“Esta caverna foi o antigo lar das fadas — aqui a Marca se cala, e Guts recupera o controle da Armadura.”</div>
+        <div class="service-card-effect">Aumenta a duração segura da Fúria Berserker em <strong>+2.5s</strong>, reduz em <strong>50% a perda de Sanidade</strong> e concede <strong>+10% de Chance Crítica</strong>.</div>
+      `;
+      const blessBtn = document.createElement('button');
+      blessBtn.className = `gothic-btn ${!player.cascaBlessing ? 'primary' : ''}`;
+      blessBtn.textContent = player.cascaBlessing ? 'Promessa Renovada' : 'Jurar Protegê-la';
+      blessBtn.disabled = player.cascaBlessing;
+      blessBtn.onclick = () => {
+        actions.onReceiveCascaBlessing();
+        this.openNpc(npcId, player, actions, totalChests);
+      };
+      blessCard.appendChild(blessBtn);
+
+      grid.append(calmCard, blessCard);
     }
 
     body.appendChild(grid);
+
+    // Fragmentos de Memória do Bando do Falcão (Casca exclusive progression)
+    if (npcId === 'casca') {
+      const memHeader = document.createElement('div');
+      memHeader.className = 'memory-section-title';
+      memHeader.innerHTML = `<span>Fragmentos de Memória</span><span class="memory-count">${player.unlockedMemories.size} / ${MEMORY_FRAGMENTS.length} Relembrados</span>`;
+      body.appendChild(memHeader);
+
+      const memGrid = document.createElement('div');
+      memGrid.className = 'memory-grid';
+
+      for (const mem of MEMORY_FRAGMENTS) {
+        const unlocked = player.unlockedMemories.has(mem.id);
+        const eligible =
+          !unlocked &&
+          mem.isEligible({
+            level: player.level,
+            openedChests: player.openedChests,
+            cascaBlessing: player.cascaBlessing,
+            defeatedBosses: player.defeatedBosses,
+            totalChests,
+          });
+
+        const mCard = document.createElement('div');
+        mCard.className = `memory-card ${unlocked ? 'unlocked' : eligible ? 'ready' : 'locked'}`;
+        mCard.innerHTML = `
+          <div class="memory-card-top">
+            <div class="memory-card-title">${mem.title}</div>
+            <div class="memory-card-era">${mem.era}</div>
+          </div>
+          <div class="service-card-lore">${unlocked || eligible ? mem.quote : `Requisito: ${mem.unlockHint}`}</div>
+          <div class="service-card-effect">${mem.bonusText}</div>
+        `;
+
+        const mBtn = document.createElement('button');
+        mBtn.className = `gothic-btn ${eligible ? 'primary' : ''}`;
+        mBtn.disabled = !eligible;
+        mBtn.textContent = unlocked
+          ? 'Memória Relembrada'
+          : eligible
+            ? 'Relembrar com Casca'
+            : 'Memória Adormecida';
+        mBtn.onclick = () => {
+          actions.onUnlockMemory(mem.id);
+          this.openNpc(npcId, player, actions, totalChests);
+        };
+        mCard.appendChild(mBtn);
+        memGrid.appendChild(mCard);
+      }
+      body.appendChild(memGrid);
+    }
 
     const footer = document.createElement('div');
     footer.className = 'modal-footer';

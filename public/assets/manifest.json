@@ -148,6 +148,21 @@
     "width": 256,
     "height": 128
   },
+  "tile_prado_fadas": {
+    "src": "assets/tiles/tile_prado_fadas.png",
+    "width": 512,
+    "height": 512
+  },
+  "tile_grama_vale": {
+    "src": "assets/tiles/tile_grama_vale.png",
+    "width": 512,
+    "height": 512
+  },
+  "tile_terra_trilha": {
+    "src": "assets/tiles/tile_terra_trilha.png",
+    "width": 384,
+    "height": 384
+  },
   "prop_arvore_morta": {
     "src": "assets/props/prop_arvore_morta.png",
     "width": 281,
@@ -195,38 +210,33 @@
   },
   "npc_godo": {
     "src": "assets/npcs/npc_godo.png",
-    "width": 107,
-    "height": 190
+    "width": 77,
+    "height": 162
   },
   "npc_rickert": {
     "src": "assets/npcs/npc_rickert.png",
-    "width": 83,
-    "height": 175
+    "width": 75,
+    "height": 170
   },
   "npc_erica": {
     "src": "assets/npcs/npc_erica.png",
-    "width": 80,
-    "height": 165
+    "width": 62,
+    "height": 148
   },
   "npc_puck": {
     "src": "assets/npcs/npc_puck.png",
-    "width": 85,
-    "height": 110
+    "width": 80,
+    "height": 108
+  },
+  "npc_casca": {
+    "src": "assets/npcs/npc_casca.png",
+    "width": 67,
+    "height": 174
   },
   "prop_boneco_treino": {
     "src": "assets/npcs/prop_boneco_treino.png",
     "width": 105,
     "height": 175
-  },
-  "poi_casa_forja_godo": {
-    "src": "assets/pois/poi_casa_forja_godo.png",
-    "width": 364,
-    "height": 384
-  },
-  "poi_entrada_caverna": {
-    "src": "assets/pois/poi_entrada_caverna.png",
-    "width": 358,
-    "height": 325
   },
   "poi_cemiterio_espadas": {
     "src": "assets/pois/poi_cemiterio_espadas.png",
@@ -240,13 +250,33 @@
   },
   "poi_ponte_madeira": {
     "src": "assets/pois/poi_ponte_madeira.png",
-    "width": 300,
-    "height": 217
+    "width": 320,
+    "height": 231
   },
   "poi_penhasco_rocha": {
     "src": "assets/pois/poi_penhasco_rocha.png",
     "width": 310,
     "height": 246
+  },
+  "poi_casa_forja_godo": {
+    "src": "assets/pois/poi_casa_forja_godo.png",
+    "width": 580,
+    "height": 549
+  },
+  "poi_entrada_caverna": {
+    "src": "assets/pois/poi_entrada_caverna.png",
+    "width": 520,
+    "height": 492
+  },
+  "poi_oficina_rickert": {
+    "src": "assets/pois/poi_oficina_rickert.png",
+    "width": 560,
+    "height": 491
+  },
+  "poi_chale_erica": {
+    "src": "assets/pois/poi_chale_erica.png",
+    "width": 520,
+    "height": 467
   },
   "icon_po_de_elfo": {
     "src": "assets/icons/icon_po_de_elfo.png",

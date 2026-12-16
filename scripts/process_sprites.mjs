@@ -287,7 +287,7 @@ function getAlphaBBox(buf, w, h, alphaThresh = 16) {
 }
 
 async function saveTightPng(buf, w, h, outPath, opts = {}) {
-  const { pad = 2, maxWidth = null, maxHeight = null } = opts;
+  const { pad = 2, maxWidth = null, maxHeight = null, flipX = false } = opts;
   const bb = getAlphaBBox(buf, w, h);
   const x0 = Math.max(0, bb.x - pad);
   const y0 = Math.max(0, bb.y - pad);
@@ -299,6 +299,9 @@ async function saveTightPng(buf, w, h, outPath, opts = {}) {
 
   ensureDir(path.dirname(outPath));
   let img = sharp(cropped.data, { raw: { width: cw, height: ch, channels: 4 } });
+  if (flipX) {
+    img = img.flop();
+  }
   if (maxWidth || maxHeight) {
     img = img.resize({ width: maxWidth ?? undefined, height: maxHeight ?? undefined, fit: 'inside', withoutEnlargement: true });
   }
@@ -657,6 +660,87 @@ async function main() {
     console.log(`  [OK] ${t.key}: ${meta.width}x${meta.height}`);
   }
 
+  // -------------------------------------------------------
+  // 3B. VALE DE GODO SEAMLESS GROUND TILES (Grass, Fairy Meadow, Dirt Path)
+  // -------------------------------------------------------
+  const mangaTileDir = path.join(SHEETS_DIR, 'manga_rebuild');
+  const pradoSrcPath = path.join(mangaTileDir, 'tile_prado_fadas_src.jpg');
+  const dirtSrcPath = path.join(mangaTileDir, 'tile_terra_trilha_src.jpg');
+
+  // 1) Fairy Meadow tile (512x512 seamless highland grass with delicate pale wildflowers)
+  const pradoOut = path.join(OUT_DIR, 'tiles/tile_prado_fadas.png');
+  const pradoInfo = await sharp(pradoSrcPath)
+    .resize(512, 512, { kernel: 'lanczos3' })
+    .png({ compressionLevel: 8 })
+    .toFile(pradoOut);
+  manifest.tile_prado_fadas = { src: 'assets/tiles/tile_prado_fadas.png', width: pradoInfo.width, height: pradoInfo.height };
+  console.log(`  [OK] tile_prado_fadas: ${pradoInfo.width}x${pradoInfo.height}`);
+
+  // 2) Plain Valley Grass tile (512x512 exact same brushwork & palette, with tiny pale flowers muted into local grass)
+  const pradoRaw = await sharp(pradoOut).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const gBuf = Buffer.from(pradoRaw.data);
+  const gw = pradoRaw.info.width;
+  const gh = pradoRaw.info.height;
+  // Detect bright pale ivory/blue flower petals & their 2px halo and replace with shifted grass sample
+  const flowerMask = new Uint8Array(gw * gh);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const p = y * gw + x;
+      const i = p * 4;
+      const r = gBuf[i], g = gBuf[i + 1], b = gBuf[i + 2];
+      const luma = (r + g + b) / 3;
+      const isPaleFlower = luma > 132 || (b > g + 8 && luma > 92) || (r > 130 && g > 130 && b > 115);
+      if (isPaleFlower) {
+        for (let dy = -3; dy <= 3; dy++) {
+          for (let dx = -3; dx <= 3; dx++) {
+            const nx = (x + dx + gw) % gw;
+            const ny = (y + dy + gh) % gh;
+            flowerMask[ny * gw + nx] = 1;
+          }
+        }
+      }
+    }
+  }
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const p = y * gw + x;
+      if (!flowerMask[p]) continue;
+      // Pick a nearby non-flower grass pixel deterministically using toroidal wrap
+      let sx = (x + 29) % gw;
+      let sy = (y + 17) % gh;
+      for (let step = 0; step < 6 && flowerMask[sy * gw + sx]; step++) {
+        sx = (sx + 23) % gw;
+        sy = (sy + 31) % gh;
+      }
+      const di = p * 4;
+      const si = (sy * gw + sx) * 4;
+      gBuf[di] = pradoRaw.data[si];
+      gBuf[di + 1] = pradoRaw.data[si + 1];
+      gBuf[di + 2] = pradoRaw.data[si + 2];
+      gBuf[di + 3] = 255;
+    }
+  }
+  const gramaOut = path.join(OUT_DIR, 'tiles/tile_grama_vale.png');
+  const gramaInfo = await sharp(gBuf, { raw: { width: gw, height: gh, channels: 4 } })
+    .png({ compressionLevel: 8 })
+    .toFile(gramaOut);
+  manifest.tile_grama_vale = { src: 'assets/tiles/tile_grama_vale.png', width: gramaInfo.width, height: gramaInfo.height };
+  console.log(`  [OK] tile_grama_vale: ${gramaInfo.width}x${gramaInfo.height}`);
+
+  // 3) Dirt Path tile (extract single seamless 512x512 quadrant from 1024x1024 2x2 sheet, subtly mellowed to sit flat)
+  const dirtMeta = await sharp(dirtSrcPath).metadata();
+  const qW = Math.floor((dirtMeta.width ?? 1024) / 2);
+  const qH = Math.floor((dirtMeta.height ?? 1024) / 2);
+  const dirtOut = path.join(OUT_DIR, 'tiles/tile_terra_trilha.png');
+  const dirtInfo = await sharp(dirtSrcPath)
+    .extract({ left: 0, top: 0, width: qW, height: qH })
+    .resize(384, 384, { kernel: 'lanczos3' })
+    .modulate({ brightness: 0.86, saturation: 0.88 })
+    .png({ compressionLevel: 8 })
+    .toFile(dirtOut);
+  manifest.tile_terra_trilha = { src: 'assets/tiles/tile_terra_trilha.png', width: dirtInfo.width, height: dirtInfo.height };
+  console.log(`  [OK] tile_terra_trilha: ${dirtInfo.width}x${dirtInfo.height}`);
+
   const s3Props = [
     { key: 'prop_arvore_morta', x: 65, y: 695, w: 520, h: 295 },
     { key: 'prop_estatua_demoniaca', x: 635, y: 695, w: 500, h: 295 },
@@ -685,39 +769,57 @@ async function main() {
   }
 
   // -------------------------------------------------------
-  // 4. SHEET 04A: Passive Helper NPCs & Training Dummy (White BG)
+  // 4. MANGA-ACCURATE NPCS (Godo, Rickert, Erica, Puck, Casca) & Training Dummy
   // -------------------------------------------------------
-  const s4a = await loadRaw(path.join(SHEETS_DIR, '04A_NPCs_Safe_Zone.jpg'));
-  const npcs = [
-    { key: 'npc_godo', x: 10, y: 80, w: 320, h: 640, maxH: 190 },
-    { key: 'npc_rickert', x: 338, y: 110, w: 242, h: 610, maxH: 175 },
-    { key: 'npc_erica', x: 575, y: 140, w: 245, h: 580, maxH: 165 },
-    { key: 'npc_puck', x: 820, y: 180, w: 215, h: 420, maxH: 110, removeInteriorHoles: false },
-    { key: 'prop_boneco_treino', x: 1030, y: 110, w: 300, h: 600, maxH: 175 },
+  const mangaDir = path.join(SHEETS_DIR, 'manga_rebuild');
+  const lineup = await loadRaw(path.join(mangaDir, 'npcs_manga_lineup.jpg'));
+  const mangaNpcs = [
+    { key: 'npc_godo', x: 30, y: 180, w: 266, h: 550, maxH: 162, bgThresh: 235, holeThresh: 246, minHoleArea: 28, flipX: false },
+    { key: 'npc_rickert', x: 312, y: 80, w: 292, h: 650, maxH: 170, bgThresh: 235, holeThresh: 246, minHoleArea: 28, flipX: false },
+    { key: 'npc_erica', x: 600, y: 185, w: 228, h: 545, maxH: 148, bgThresh: 235, holeThresh: 246, minHoleArea: 28, flipX: false },
+    { key: 'npc_puck', x: 804, y: 125, w: 215, h: 280, maxH: 108, bgThresh: 240, holeThresh: 249, minHoleArea: 60, flipX: true },
+    { key: 'npc_casca', x: 1030, y: 35, w: 275, h: 700, maxH: 174, bgThresh: 235, holeThresh: 246, minHoleArea: 28, flipX: true },
   ];
-  for (const n of npcs) {
-    const c = cleanWhiteBgRegion(s4a.data, s4a.width, n.x, n.y, n.w, n.h, {
-      bgThresh: 234,
-      holeThresh: 244,
-      minHoleArea: 26,
-      removeInteriorHoles: n.removeInteriorHoles !== false,
+  for (const n of mangaNpcs) {
+    const c = cleanWhiteBgRegion(lineup.data, lineup.width, n.x, n.y, n.w, n.h, {
+      bgThresh: n.bgThresh,
+      holeThresh: n.holeThresh,
+      minHoleArea: n.minHoleArea,
+      removeInteriorHoles: true,
     });
+    keepMainObject(c.data, c.width, c.height, 0);
     const rel = `npcs/${n.key}.png`;
-    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxHeight: n.maxH });
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), {
+      maxHeight: n.maxH,
+      flipX: n.flipX,
+    });
     manifest[n.key] = { src: `assets/${rel}`, ...meta };
     console.log(`  [OK] ${n.key}: ${meta.width}x${meta.height}`);
   }
 
+  const s4a = await loadRaw(path.join(SHEETS_DIR, '04A_NPCs_Safe_Zone.jpg'));
+  const dummy = { key: 'prop_boneco_treino', x: 1030, y: 110, w: 300, h: 600, maxH: 175 };
+  {
+    const c = cleanWhiteBgRegion(s4a.data, s4a.width, dummy.x, dummy.y, dummy.w, dummy.h, {
+      bgThresh: 234,
+      holeThresh: 244,
+      minHoleArea: 26,
+      removeInteriorHoles: true,
+    });
+    const rel = `npcs/${dummy.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxHeight: dummy.maxH });
+    manifest[dummy.key] = { src: `assets/${rel}`, ...meta };
+    console.log(`  [OK] ${dummy.key}: ${meta.width}x${meta.height}`);
+  }
+
   // -------------------------------------------------------
-  // 5. SHEET 04B: Casa do Ferreiro POIs (White BG, 2x3 grid)
+  // 5. SHEET 04B: Secondary POIs (White BG, 2x3 grid) + Manga Rebuild Main Landmarks
   // -------------------------------------------------------
   const s4b = await loadRaw(path.join(SHEETS_DIR, '04B_Casa_do_Ferreiro_POIs.jpg'));
   const pois = [
-    { key: 'poi_casa_forja_godo', x: 0, y: 0, w: 425, h: 420, maxW: 440, softSmokeTop: true },
-    { key: 'poi_entrada_caverna', x: 430, y: 15, w: 400, h: 400, maxW: 390 },
-    { key: 'poi_cemiterio_espadas', x: 835, y: 10, w: 410, h: 405, maxW: 360 },
+    { key: 'poi_cemiterio_espadas', x: 835, y: 10, w: 410, h: 405, maxW: 390 },
     { key: 'poi_bigorna_bancada', x: 20, y: 430, w: 390, h: 390, maxW: 220 },
-    { key: 'poi_ponte_madeira', x: 425, y: 440, w: 400, h: 380, maxW: 300 },
+    { key: 'poi_ponte_madeira', x: 425, y: 440, w: 400, h: 380, maxW: 320 },
     { key: 'poi_penhasco_rocha', x: 835, y: 430, w: 410, h: 395, maxW: 310 },
   ];
   for (const p of pois) {
@@ -731,6 +833,32 @@ async function main() {
     const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxWidth: p.maxW });
     manifest[p.key] = { src: `assets/${rel}`, ...meta };
     console.log(`  [OK] ${p.key}: ${meta.width}x${meta.height}`);
+  }
+
+  // -------------------------------------------------------
+  // 5B. BERSERK MANGA REBUILD: Godo's Forge House, Elf Cave, Rickert's Workshop, Erica's Cottage
+  // -------------------------------------------------------
+  const villageDir = path.join(SHEETS_DIR, 'village_berserk');
+  const villagePois = [
+    { key: 'poi_casa_forja_godo', dir: mangaDir, file: 'poi_casa_forja_godo_manga.jpg', maxW: 580, softSmokeTop: true, bgThresh: 235, holeThresh: 245 },
+    { key: 'poi_entrada_caverna', dir: mangaDir, file: 'poi_caverna_elfos_manga.jpg', maxW: 520, softSmokeTop: false, bgThresh: 236, holeThresh: 245 },
+    { key: 'poi_oficina_rickert', dir: villageDir, file: 'poi_oficina_rickert.jpg', maxW: 560, softSmokeTop: true, bgThresh: 236, holeThresh: 244 },
+    { key: 'poi_chale_erica', dir: villageDir, file: 'poi_chale_erica.jpg', maxW: 520, softSmokeTop: false, bgThresh: 224, holeThresh: 242 },
+  ];
+  for (const vp of villagePois) {
+    const rawPoi = await loadRaw(path.join(vp.dir, vp.file));
+    const c = cleanWhiteBgRegion(rawPoi.data, rawPoi.width, 0, 0, rawPoi.width, rawPoi.height, {
+      bgThresh: vp.bgThresh,
+      holeThresh: vp.holeThresh,
+      minHoleArea: 32,
+      softSmokeTop: vp.softSmokeTop,
+      removeInteriorHoles: true,
+    });
+    keepMainObject(c.data, c.width, c.height, 14);
+    const rel = `pois/${vp.key}.png`;
+    const meta = await saveTightPng(c.data, c.width, c.height, path.join(OUT_DIR, rel), { maxWidth: vp.maxW });
+    manifest[vp.key] = { src: `assets/${rel}`, ...meta };
+    console.log(`  [OK] ${vp.key}: ${meta.width}x${meta.height}`);
   }
 
   // -------------------------------------------------------
