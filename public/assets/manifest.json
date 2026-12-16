@@ -250,8 +250,8 @@
   },
   "poi_ponte_madeira": {
     "src": "assets/pois/poi_ponte_madeira.png",
-    "width": 320,
-    "height": 232
+    "width": 520,
+    "height": 200
   },
   "poi_penhasco_rocha": {
     "src": "assets/pois/poi_penhasco_rocha.png",
@@ -485,5 +485,20 @@
     "src": "assets/map/midland_world_map.jpg",
     "width": 2048,
     "height": 2048
+  },
+  "tile_agua_rio": {
+    "src": "assets/tiles/tile_agua_rio.png",
+    "width": 512,
+    "height": 512
+  },
+  "tile_agua_corrente": {
+    "src": "assets/tiles/tile_agua_corrente.png",
+    "width": 512,
+    "height": 512
+  },
+  "poi_ponte_madeira_frente": {
+    "src": "assets/pois/poi_ponte_madeira_frente.png",
+    "width": 520,
+    "height": 200
   }
 }

@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
+import { generateRiverAndBridgeAssets } from './generate_river_bridge_assets.mjs';
 
 const PACK_DIR = path.resolve('Berserk_Survivor_2.5D_Sprites_Pack');
 const SHEETS_DIR = path.join(PACK_DIR, '00_Sprite_Sheets_Completas');
@@ -1814,6 +1815,11 @@ async function main() {
     const meta = await copyFileSafe(path.join(PACK_DIR, srcRel), path.join(OUT_DIR, dstRel));
     manifest[key] = { src: `assets/${dstRel}`, ...meta };
   }
+
+  // -------------------------------------------------------
+  // 8. Hand-Painted Manga Mountain River Water & Double-Arch Stone Bridge
+  // -------------------------------------------------------
+  await generateRiverAndBridgeAssets(OUT_DIR, manifest, PACK_DIR);
 
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
   console.log(`\n=== Done! Wrote ${Object.keys(manifest).length} clean assets to public/assets/manifest.json ===`);

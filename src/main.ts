@@ -957,6 +957,7 @@ class BerserkSafeZoneGame {
             });
           }
           this.assets.drawBottomCenter(c, p.spriteKey, p.x, p.y, {
+            frame: p.frame,
             scale: p.scale,
             flipX: p.flipX,
           });
