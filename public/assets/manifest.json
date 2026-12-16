@@ -34,10 +34,10 @@
   "hero_rage": {
     "src": "assets/hero/hero_rage.png",
     "frames": 4,
-    "frameWidth": 172,
-    "frameHeight": 165,
-    "width": 688,
-    "height": 165
+    "frameWidth": 145,
+    "frameHeight": 173,
+    "width": 580,
+    "height": 173
   },
   "vfx_corte_sangue": {
     "src": "assets/vfx/corte_sangue.png",
@@ -324,6 +324,62 @@
     "frameHeight": 80,
     "width": 447,
     "height": 80
+  },
+  "hero_rage_run": {
+    "src": "assets/hero/hero_rage_run.png",
+    "frames": 6,
+    "frameWidth": 195,
+    "frameHeight": 157,
+    "width": 1170,
+    "height": 157
+  },
+  "hero_rage_roll": {
+    "src": "assets/hero/hero_rage_roll.png",
+    "frames": 4,
+    "frameWidth": 169,
+    "frameHeight": 191,
+    "width": 676,
+    "height": 191
+  },
+  "hero_rage_attack_combo": {
+    "src": "assets/hero/hero_rage_attack_combo.png",
+    "frames": 6,
+    "frameWidth": 234,
+    "frameHeight": 196,
+    "width": 1404,
+    "height": 196
+  },
+  "hero_rage_attack": {
+    "src": "assets/hero/hero_rage_attack.png",
+    "frames": 5,
+    "frameWidth": 281,
+    "frameHeight": 194,
+    "width": 1405,
+    "height": 194
+  },
+  "hero_rage_cannon": {
+    "src": "assets/hero/hero_rage_cannon.png",
+    "frames": 3,
+    "frameWidth": 213,
+    "frameHeight": 171,
+    "width": 639,
+    "height": 171
+  },
+  "hero_crossbow": {
+    "src": "assets/hero/hero_crossbow.png",
+    "frames": 3,
+    "frameWidth": 203,
+    "frameHeight": 169,
+    "width": 609,
+    "height": 169
+  },
+  "hero_rage_crossbow": {
+    "src": "assets/hero/hero_rage_crossbow.png",
+    "frames": 3,
+    "frameWidth": 206,
+    "frameHeight": 171,
+    "width": 618,
+    "height": 171
   },
   "icon_espada_ferro": {
     "src": "assets/icons/espada_ferro.png",

@@ -1392,6 +1392,394 @@ async function main() {
   }
 
   // -------------------------------------------------------
+  // 6G. SHEET 04I: 4-Frame Berserker Armor Fury Strip (matching 01_idle_feral armor)
+  // -------------------------------------------------------
+  const s4iPath = path.join(SHEETS_DIR, '04I_Espadachim_Furia_Berserker.jpg');
+  if (fs.existsSync(s4iPath)) {
+    const s4i = await loadRaw(s4iPath);
+    const rageCrops = [
+      // Frame 0: Low feral stance (mask out right-upper corner where Frame 1's cape begins)
+      { rx: 8, ry: 175, rw: 334, rh: 430, maskRects: [[322, 0, 12, 338]] },
+      // Frame 1: Heavy feral inhale + crimson wisps (mask Frame 0's sword tip bottom-left & Frame 2's cape top-right)
+      { rx: 330, ry: 175, rw: 340, rh: 430, maskRects: [[0, 334, 14, 96], [318, 0, 22, 322]] },
+      // Frame 2: Snarling peak with blazing visor & cape billowing (mask Frame 1's sword tip bottom-left)
+      { rx: 648, ry: 175, rw: 352, rh: 430, maskRects: [[0, 322, 22, 108]] },
+      // Frame 3: Exhale recovery returning smoothly to Frame 0
+      { rx: 1002, ry: 175, rw: 334, rh: 430, maskRects: [] },
+    ];
+    const rageFrames = [];
+    for (const cfg of rageCrops) {
+      const cleaned = cleanWhiteBgRegion(s4i.data, s4i.width, cfg.rx, cfg.ry, cfg.rw, cfg.rh, {
+        bgThresh: 232,
+        holeThresh: 242,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      for (const [mx, my, mw, mh] of cfg.maskRects) {
+        for (let y = my; y < Math.min(cleaned.height, my + mh); y++) {
+          for (let x = mx; x < Math.min(cleaned.width, mx + mw); x++) {
+            cleaned.data[(y * cleaned.width + x) * 4 + 3] = 0;
+          }
+        }
+      }
+      // Un-matte white halo on outer edges & translucent crimson aura wisps so they look crisp on dark terrain
+      defringeWhiteMatte(cleaned.data, cleaned.width, cleaned.height, {
+        skirtStartYRatio: 1.0,
+        skirtFeatherPx: 0,
+        edgeUnmattePx: 2,
+        paleTrimThresh: 255,
+      });
+      removeSmallIslands(cleaned.data, cleaned.width, cleaned.height, 14);
+      // Uniform scale 0.40 matches Guts's exact body/head proportions in hero_idle (~150px standing height)
+      const scaledW = Math.round(cleaned.width * 0.40);
+      const scaledH = Math.round(cleaned.height * 0.40);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      rageFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const rageMeta = await saveAlignedStrip(rageFrames, path.join(OUT_DIR, 'hero/hero_rage.png'));
+    manifest.hero_rage = { src: 'assets/hero/hero_rage.png', ...rageMeta };
+    console.log(`  [OK] hero_rage (04I Berserker Armor): ${rageMeta.frames}f ${rageMeta.frameWidth}x${rageMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
+  // 6H. SHEET 04J: 6-Frame Berserker Armor Run Cycle Strip
+  // -------------------------------------------------------
+  const s4jPath = path.join(SHEETS_DIR, '04J_Espadachim_Corrida_Berserker.jpg');
+  if (fs.existsSync(s4jPath)) {
+    const s4j = await loadRaw(s4jPath);
+    const rageRunCrops = [
+      [20, 30, 415, 330],
+      [470, 30, 405, 330],
+      [905, 30, 415, 330],
+      [20, 400, 415, 340],
+      [470, 400, 405, 340],
+      [905, 400, 415, 340],
+    ];
+    const rageRunFrames = [];
+    for (const [rx, ry, rw, rh] of rageRunCrops) {
+      const cleaned = cleanWhiteBgRegion(s4j.data, s4j.width, rx, ry, rw, rh, {
+        bgThresh: 234,
+        holeThresh: 244,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      keepMainObject(cleaned.data, cleaned.width, cleaned.height, 8);
+      defringeWhiteMatte(cleaned.data, cleaned.width, cleaned.height, {
+        skirtStartYRatio: 1.0,
+        skirtFeatherPx: 0,
+        edgeUnmattePx: 2,
+        paleTrimThresh: 255,
+      });
+      // Scale 0.475 matches hero_run & hero_rage exact body/helmet proportions (~146px ear-to-boots leaning forward)
+      const scaledW = Math.round(cleaned.width * 0.475);
+      const scaledH = Math.round(cleaned.height * 0.475);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      rageRunFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const rageRunMeta = await saveAlignedStrip(rageRunFrames, path.join(OUT_DIR, 'hero/hero_rage_run.png'));
+    manifest.hero_rage_run = { src: 'assets/hero/hero_rage_run.png', ...rageRunMeta };
+    console.log(`  [OK] hero_rage_run (04J Berserker Armor): ${rageRunMeta.frames}f ${rageRunMeta.frameWidth}x${rageRunMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
+  // 6I. SHEET 04K: 4-Frame Berserker Armor Grounded Dodge Roll Strip
+  // -------------------------------------------------------
+  const s4kPath = path.join(SHEETS_DIR, '04K_Espadachim_Rolamento_Berserker.jpg');
+  if (fs.existsSync(s4kPath)) {
+    const s4k = await loadRaw(s4kPath);
+    const rageRollCrops = [
+      [4, 295, 352, 285],
+      [360, 305, 292, 275],
+      [658, 295, 360, 285],
+      [1017, 160, 320, 420],
+    ];
+    const rageRollFrames = [];
+    for (const [rx, ry, rw, rh] of rageRollCrops) {
+      const cleaned = cleanWhiteBgRegion(s4k.data, s4k.width, rx, ry, rw, rh, {
+        bgThresh: 234,
+        holeThresh: 244,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      keepMainObject(cleaned.data, cleaned.width, cleaned.height, 8);
+      defringeWhiteMatte(cleaned.data, cleaned.width, cleaned.height, {
+        skirtStartYRatio: 1.0,
+        skirtFeatherPx: 0,
+        edgeUnmattePx: 2,
+        paleTrimThresh: 255,
+      });
+      // Uniform scale 0.465 matches hero_roll & hero_rage exact standing guard height (~152px ear-to-boots)
+      // while Frames 0-2 stay naturally low hugging the ground (~114px)
+      const scaledW = Math.round(cleaned.width * 0.465);
+      const scaledH = Math.round(cleaned.height * 0.465);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      rageRollFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const rageRollMeta = await saveAlignedStrip(rageRollFrames, path.join(OUT_DIR, 'hero/hero_rage_roll.png'));
+    manifest.hero_rage_roll = { src: 'assets/hero/hero_rage_roll.png', ...rageRollMeta };
+    console.log(`  [OK] hero_rage_roll (04K Berserker Armor): ${rageRollMeta.frames}f ${rageRollMeta.frameWidth}x${rageRollMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
+  // 6J. SHEET 04L: 6-Frame Berserker Armor 2-Hit Heavy Sword Combo Strip
+  // -------------------------------------------------------
+  const s4lPath = path.join(SHEETS_DIR, '04L_Espadachim_Ataque_Combo_Berserker.jpg');
+  if (fs.existsSync(s4lPath)) {
+    const s4l = await loadRaw(s4lPath);
+    const rageComboCrops = [
+      [40, 8, 315, 361],
+      [452, 8, 450, 361],
+      [902, 8, 430, 361],
+      [16, 380, 370, 372],
+      [485, 380, 390, 372],
+      [935, 380, 340, 372],
+    ];
+    const rageComboFrames = [];
+    for (const [rx, ry, rw, rh] of rageComboCrops) {
+      const cleaned = cleanWhiteBgRegion(s4l.data, s4l.width, rx, ry, rw, rh, {
+        bgThresh: 234,
+        holeThresh: 244,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      defringeWhiteMatte(cleaned.data, cleaned.width, cleaned.height, {
+        skirtStartYRatio: 1.0,
+        skirtFeatherPx: 0,
+        edgeUnmattePx: 2,
+        paleTrimThresh: 255,
+      });
+      removeSmallIslands(cleaned.data, cleaned.width, cleaned.height, 12);
+      // Scale 0.53 matches hero_rage & hero_idle body/helmet proportions (~130px visor-to-feet)
+      const scaledW = Math.round(cleaned.width * 0.53);
+      const scaledH = Math.round(cleaned.height * 0.53);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      rageComboFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const rageComboMeta = await saveAlignedStrip(rageComboFrames, path.join(OUT_DIR, 'hero/hero_rage_attack_combo.png'));
+    manifest.hero_rage_attack_combo = { src: 'assets/hero/hero_rage_attack_combo.png', ...rageComboMeta };
+    console.log(`  [OK] hero_rage_attack_combo (04L Berserker Armor): ${rageComboMeta.frames}f ${rageComboMeta.frameWidth}x${rageComboMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
+  // 6K. SHEET 04M: 5-Frame Berserker Armor Heavy Cleave & Finisher Strip
+  // -------------------------------------------------------
+  const s4mPath = path.join(SHEETS_DIR, '04M_Espadachim_Ataque_Pesado_Berserker.jpg');
+  if (fs.existsSync(s4mPath)) {
+    const s4m = await loadRaw(s4mPath);
+    const rageHeavyCrops = [
+      [28, 4, 370, 370],
+      [434, 4, 370, 370],
+      [838, 4, 445, 370],
+      [12, 385, 440, 365],
+      [456, 385, 555, 365],
+    ];
+    const rageHeavyFrames = [];
+    for (const [rx, ry, rw, rh] of rageHeavyCrops) {
+      const cleaned = cleanWhiteBgRegion(s4m.data, s4m.width, rx, ry, rw, rh, {
+        bgThresh: 234,
+        holeThresh: 244,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      defringeWhiteMatte(cleaned.data, cleaned.width, cleaned.height, {
+        skirtStartYRatio: 1.0,
+        skirtFeatherPx: 0,
+        edgeUnmattePx: 2,
+        paleTrimThresh: 255,
+      });
+      removeSmallIslands(cleaned.data, cleaned.width, cleaned.height, 12);
+      // Scale 0.515 matches hero_rage & hero_attack body/helmet proportions (~132px visor-to-feet)
+      const scaledW = Math.round(cleaned.width * 0.515);
+      const scaledH = Math.round(cleaned.height * 0.515);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      rageHeavyFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const rageHeavyMeta = await saveAlignedStrip(rageHeavyFrames, path.join(OUT_DIR, 'hero/hero_rage_attack.png'));
+    manifest.hero_rage_attack = { src: 'assets/hero/hero_rage_attack.png', ...rageHeavyMeta };
+    console.log(`  [OK] hero_rage_attack (04M Berserker Armor): ${rageHeavyMeta.frames}f ${rageHeavyMeta.frameWidth}x${rageHeavyMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
+  // 6L. SHEET 04N: 3-Frame Berserker Armor Mechanical Wrist Cannon Strip
+  // -------------------------------------------------------
+  const s4nPath = path.join(SHEETS_DIR, '04N_Espadachim_Canhao_Berserker.jpg');
+  if (fs.existsSync(s4nPath)) {
+    const s4n = await loadRaw(s4nPath);
+    const rageCannonCrops = [
+      { rx: 24, ry: 155, rw: 384, rh: 470, maskRects: [] },
+      { rx: 408, ry: 155, rw: 572, rh: 470, maskRects: [[500, 215, 72, 255]] },
+      { rx: 906, ry: 155, rw: 410, rh: 470, maskRects: [[0, 0, 78, 215]] },
+    ];
+    const rageCannonFrames = [];
+    for (const cfg of rageCannonCrops) {
+      const cleaned = cleanWhiteBgRegion(s4n.data, s4n.width, cfg.rx, cfg.ry, cfg.rw, cfg.rh, {
+        bgThresh: 234,
+        holeThresh: 244,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      for (const [mx, my, mw, mh] of cfg.maskRects) {
+        for (let y = my; y < Math.min(cleaned.height, my + mh); y++) {
+          for (let x = mx; x < Math.min(cleaned.width, mx + mw); x++) {
+            cleaned.data[(y * cleaned.width + x) * 4 + 3] = 0;
+          }
+        }
+      }
+      defringeWhiteMatte(cleaned.data, cleaned.width, cleaned.height, {
+        skirtStartYRatio: 1.0,
+        skirtFeatherPx: 0,
+        edgeUnmattePx: 2,
+        paleTrimThresh: 255,
+      });
+      removeSmallIslands(cleaned.data, cleaned.width, cleaned.height, 14);
+      // Scale 0.365 matches hero_rage & hero_cannon body/helmet proportions (~133px visor-to-feet)
+      const scaledW = Math.round(cleaned.width * 0.365);
+      const scaledH = Math.round(cleaned.height * 0.365);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      rageCannonFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const rageCannonMeta = await saveAlignedStrip(rageCannonFrames, path.join(OUT_DIR, 'hero/hero_rage_cannon.png'));
+    manifest.hero_rage_cannon = { src: 'assets/hero/hero_rage_cannon.png', ...rageCannonMeta };
+    console.log(`  [OK] hero_rage_cannon (04N Berserker Armor): ${rageCannonMeta.frames}f ${rageCannonMeta.frameWidth}x${rageCannonMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
+  // 6M. SHEET 04O: 3-Frame Normal Guts Arm-Mounted Repeating Crossbow Strip
+  // -------------------------------------------------------
+  const s4oPath = path.join(SHEETS_DIR, '04O_Espadachim_Besta.jpg');
+  if (fs.existsSync(s4oPath)) {
+    const s4o = await loadRaw(s4oPath);
+    const crossbowCrops = [
+      { rx: 28, ry: 160, rw: 404, rh: 462, maskRects: [[390, 225, 14, 237]] },
+      { rx: 416, ry: 160, rw: 544, rh: 462, maskRects: [[0, 0, 14, 210], [490, 230, 54, 232]] },
+      { rx: 904, ry: 160, rw: 416, rh: 462, maskRects: [[0, 0, 56, 210]] },
+    ];
+    const crossbowFrames = [];
+    for (const cfg of crossbowCrops) {
+      const cleaned = cleanWhiteBgRegion(s4o.data, s4o.width, cfg.rx, cfg.ry, cfg.rw, cfg.rh, {
+        bgThresh: 234,
+        holeThresh: 244,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      for (const [mx, my, mw, mh] of cfg.maskRects) {
+        for (let y = my; y < Math.min(cleaned.height, my + mh); y++) {
+          for (let x = mx; x < Math.min(cleaned.width, mx + mw); x++) {
+            cleaned.data[(y * cleaned.width + x) * 4 + 3] = 0;
+          }
+        }
+      }
+      defringeWhiteMatte(cleaned.data, cleaned.width, cleaned.height, {
+        skirtStartYRatio: 1.0,
+        skirtFeatherPx: 0,
+        edgeUnmattePx: 2,
+        paleTrimThresh: 255,
+      });
+      removeSmallIslands(cleaned.data, cleaned.width, cleaned.height, 10);
+      // Scale 0.365 matches hero_idle & hero_cannon exact body/head proportions
+      const scaledW = Math.round(cleaned.width * 0.365);
+      const scaledH = Math.round(cleaned.height * 0.365);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      crossbowFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const crossbowMeta = await saveAlignedStrip(crossbowFrames, path.join(OUT_DIR, 'hero/hero_crossbow.png'));
+    manifest.hero_crossbow = { src: 'assets/hero/hero_crossbow.png', ...crossbowMeta };
+    console.log(`  [OK] hero_crossbow (04O): ${crossbowMeta.frames}f ${crossbowMeta.frameWidth}x${crossbowMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
+  // 6N. SHEET 04P: 3-Frame Berserker Armor Arm-Mounted Repeating Crossbow Strip
+  // -------------------------------------------------------
+  const s4pPath = path.join(SHEETS_DIR, '04P_Espadachim_Besta_Berserker.jpg');
+  if (fs.existsSync(s4pPath)) {
+    const s4p = await loadRaw(s4pPath);
+    const rageCrossbowCrops = [
+      { rx: 24, ry: 155, rw: 410, rh: 470, maskRects: [[384, 220, 26, 250]] },
+      { rx: 408, ry: 155, rw: 556, rh: 470, maskRects: [[0, 0, 26, 215], [498, 220, 58, 250]] },
+      { rx: 904, ry: 155, rw: 422, rh: 470, maskRects: [[0, 0, 62, 215]] },
+    ];
+    const rageCrossbowFrames = [];
+    for (const cfg of rageCrossbowCrops) {
+      const cleaned = cleanWhiteBgRegion(s4p.data, s4p.width, cfg.rx, cfg.ry, cfg.rw, cfg.rh, {
+        bgThresh: 234,
+        holeThresh: 244,
+        minHoleArea: 14,
+        removeInteriorHoles: true,
+      });
+      for (const [mx, my, mw, mh] of cfg.maskRects) {
+        for (let y = my; y < Math.min(cleaned.height, my + mh); y++) {
+          for (let x = mx; x < Math.min(cleaned.width, mx + mw); x++) {
+            cleaned.data[(y * cleaned.width + x) * 4 + 3] = 0;
+          }
+        }
+      }
+      defringeWhiteMatte(cleaned.data, cleaned.width, cleaned.height, {
+        skirtStartYRatio: 1.0,
+        skirtFeatherPx: 0,
+        edgeUnmattePx: 2,
+        paleTrimThresh: 255,
+      });
+      removeSmallIslands(cleaned.data, cleaned.width, cleaned.height, 10);
+      // Scale 0.365 matches hero_rage & hero_rage_cannon exact body/helmet proportions
+      const scaledW = Math.round(cleaned.width * 0.365);
+      const scaledH = Math.round(cleaned.height * 0.365);
+      const resized = await sharp(cleaned.data, {
+        raw: { width: cleaned.width, height: cleaned.height, channels: 4 },
+      })
+        .resize(scaledW, scaledH, { kernel: 'lanczos3' })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+      rageCrossbowFrames.push({ data: resized, width: scaledW, height: scaledH });
+    }
+    const rageCrossbowMeta = await saveAlignedStrip(rageCrossbowFrames, path.join(OUT_DIR, 'hero/hero_rage_crossbow.png'));
+    manifest.hero_rage_crossbow = { src: 'assets/hero/hero_rage_crossbow.png', ...rageCrossbowMeta };
+    console.log(`  [OK] hero_rage_crossbow (04P Berserker Armor): ${rageCrossbowMeta.frames}f ${rageCrossbowMeta.frameWidth}x${rageCrossbowMeta.frameHeight}`);
+  }
+
+  // -------------------------------------------------------
   // 7. Copy clean Weapon Evolutions, Drops, Shadows & Midland Map
   // -------------------------------------------------------
   const copies = [

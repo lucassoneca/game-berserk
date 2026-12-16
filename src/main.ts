@@ -471,18 +471,22 @@ class BerserkSafeZoneGame {
       this.hud.showToast('Nenhuma Besta equipada! Equipe no Inventário [I] ou compre com Rickert.');
       return;
     }
-    if (this.player.crossbowCooldown > 0) return;
+    if (this.player.crossbowCooldown > 0 || this.player.isRolling()) return;
     if (!this.player.consumeCrossbowAmmo(1)) {
       this.hud.showToast('Sem flechas/virotes! Compre munição na Oficina do Rickert.');
       return;
     }
 
     const bolts = this.player.getCrossbowVolleyCount();
-    this.player.crossbowCooldown = Math.max(0.28, 0.55 - (bolts - 1) * 0.1);
-
+    const cooldown = Math.max(0.28, 0.55 - (bolts - 1) * 0.1);
     const angle = this.getAimAngle();
-    this.player.facingLeft = Math.cos(angle) < -0.05;
+    if (!this.player.startCrossbow(angle, cooldown)) return;
     this.audio.playCrossbowShot();
+
+    const facingDir = this.player.facingLeft ? -1 : 1;
+    const muzzleX = this.player.x + facingDir * 32 + Math.cos(angle) * 10;
+    const muzzleY = this.player.y - 44 + Math.sin(angle) * 8;
+    this.vfx.spawnSparkBurst(muzzleX, muzzleY, 5, '#dbe6f2');
 
     const baseDmg = this.player.getCrossbowDamage();
     for (let i = 0; i < bolts; i++) {
@@ -492,8 +496,8 @@ class BerserkSafeZoneGame {
       this.vfx.projectiles.push({
         kind: 'bolt',
         spriteKey: 'vfx_virote_besta',
-        x: this.player.x + Math.cos(a) * 24,
-        y: this.player.y - 24 + Math.sin(a) * 14,
+        x: muzzleX,
+        y: muzzleY,
         vx: Math.cos(a) * 680,
         vy: Math.sin(a) * 530,
         rotation: a,

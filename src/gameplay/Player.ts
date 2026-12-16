@@ -9,7 +9,7 @@ import { ITEM_ORDER, ItemId, LORE_ITEMS } from '../data/items';
 import { MEMORY_FRAGMENTS, MEMORY_MAP, MemoryId } from '../data/memories';
 import { AssetManager } from '../engine/AssetManager';
 
-export type HeroAnimState = 'idle' | 'walk' | 'attack' | 'cannon' | 'rage' | 'roll';
+export type HeroAnimState = 'idle' | 'walk' | 'attack' | 'cannon' | 'crossbow' | 'rage' | 'roll';
 
 export interface RollAfterimage {
   x: number;
@@ -18,6 +18,7 @@ export interface RollAfterimage {
   flipX: boolean;
   alpha: number;
   frame: number;
+  rage?: boolean;
 }
 
 export interface PlayerSaveData {
@@ -98,6 +99,7 @@ export class Player {
   private attackLungeVx = 0;
   private attackLungeVy = 0;
   cannonDuration = 0.48;
+  crossbowDuration = 0.3;
   private cannonRecoilVx = 0;
   private cannonRecoilVy = 0;
   private runCycleTime = 0;
@@ -519,6 +521,18 @@ export class Player {
     return true;
   }
 
+  startCrossbow(angle: number, cooldownSec: number): boolean {
+    if (this.crossbowCooldown > 0 || this.rollTimer > 0) return false;
+    this.aimAngle = angle;
+    this.facingLeft = Math.cos(angle) < -0.05;
+    this.animState = 'crossbow';
+    this.animTimer = 0;
+    this.crossbowDuration = Math.min(0.32, Math.max(0.24, cooldownSec * 0.92));
+    this.actionLockTimer = this.crossbowDuration;
+    this.crossbowCooldown = cooldownSec;
+    return true;
+  }
+
   update(
     dt: number,
     moveX: number,
@@ -604,6 +618,7 @@ export class Player {
           flipX: this.facingLeft,
           alpha: 0.42,
           frame,
+          rage: this.rageActiveTimer > 0,
         });
       }
     } else {
@@ -682,12 +697,13 @@ export class Player {
 
     if (this.rollAfterimages.length > 0) {
       for (const ghost of this.rollAfterimages) {
-        assets.drawBottomCenter(ctx, 'hero_roll', ghost.x, ghost.y - ghost.hop, {
+        const ghostKey = ghost.rage && assets.get('hero_rage_roll') ? 'hero_rage_roll' : 'hero_roll';
+        assets.drawBottomCenter(ctx, ghostKey, ghost.x, ghost.y - ghost.hop, {
           frame: ghost.frame,
           scale: 0.72,
           flipX: ghost.flipX,
           alpha: ghost.alpha,
-          tint: '#120c14',
+          tint: ghost.rage ? '#2b0910' : '#120c14',
           whiteFlash: 0.65,
         });
       }
@@ -698,18 +714,33 @@ export class Player {
       const frame = this.getRollFrame(progress);
       const scaleX = frame === 1 ? 0.76 : 0.72;
       const scaleY = frame === 1 ? 0.68 : 0.72;
-      assets.drawBottomCenter(ctx, 'hero_roll', this.x, this.y + 4, {
+      const useBerserkerRoll = this.rageActiveTimer > 0 && Boolean(assets.get('hero_rage_roll'));
+      assets.drawBottomCenter(ctx, useBerserkerRoll ? 'hero_rage_roll' : 'hero_roll', this.x, this.y + 4, {
         frame,
         scaleX,
         scaleY,
         flipX: this.facingLeft,
         tint: this.rageActiveTimer > 0 ? '#cc1822' : undefined,
-        whiteFlash: this.rageActiveTimer > 0 ? 0.18 : 0,
+        whiteFlash: useBerserkerRoll
+          ? 0.06 + Math.sin(time * 12) * 0.04
+          : this.rageActiveTimer > 0
+            ? 0.18
+            : 0,
       });
       return;
     }
 
-    let key = 'hero_idle';
+    const inRage = this.rageActiveTimer > 0;
+    const attackComboKey =
+      inRage && assets.get('hero_rage_attack_combo') ? 'hero_rage_attack_combo' : 'hero_attack_combo';
+    const attackHeavyKey =
+      inRage && assets.get('hero_rage_attack') ? 'hero_rage_attack' : 'hero_attack';
+    const cannonKey =
+      inRage && assets.get('hero_rage_cannon') ? 'hero_rage_cannon' : 'hero_cannon';
+    const crossbowKey =
+      inRage && assets.get('hero_rage_crossbow') ? 'hero_rage_crossbow' : 'hero_crossbow';
+
+    let key = inRage ? 'hero_rage' : 'hero_idle';
     let frame = 0;
     let extraScaleX = 1;
     let extraScaleY = 1;
@@ -717,34 +748,34 @@ export class Player {
     if (this.animState === 'attack') {
       const t = Math.min(0.999, this.animTimer / Math.max(0.01, this.attackDuration));
       if (this.comboStep === 1) {
-        key = 'hero_attack_combo';
+        key = attackComboKey;
         frame = t < 0.24 ? 0 : t < 0.6 ? 1 : 2;
       } else if (this.comboStep === 2) {
-        key = 'hero_attack_combo';
+        key = attackComboKey;
         frame = t < 0.26 ? 3 : t < 0.68 ? 4 : 5;
       } else if (this.comboStep === 3) {
-        key = 'hero_attack';
+        key = attackHeavyKey;
         frame = t < 0.16 ? 0 : t < 0.32 ? 1 : t < 0.64 ? 2 : 3;
       } else {
         if (t < 0.18) {
-          key = 'hero_attack';
+          key = attackHeavyKey;
           frame = 1;
         } else if (t < 0.76) {
-          key = 'hero_attack';
+          key = attackHeavyKey;
           frame = 4;
           extraScaleX = 1.07;
           extraScaleY = 0.96;
         } else {
-          key = 'hero_attack_combo';
+          key = attackComboKey;
           frame = 5;
         }
       }
     } else if (this.animState === 'cannon') {
       const ct = Math.min(0.999, this.animTimer / Math.max(0.01, this.cannonDuration));
-      const isNewWristCannon = (assets.get('hero_cannon')?.frameWidth ?? 0) > 180;
+      const isNewWristCannon = (assets.get(cannonKey)?.frameWidth ?? 0) > 180;
       if (isNewWristCannon) {
-        key = 'hero_cannon';
-        // Canonical 3-frame sequence (04G): 0 = Aim & Cord Pull -> 1 = Explosive Wrist Blast -> 2 = Smoking Recoil
+        key = cannonKey;
+        // Canonical 3-frame sequence (04G / 04N): 0 = Aim & Cord Pull -> 1 = Explosive Wrist Blast -> 2 = Smoking Recoil
         if (ct < 0.14) {
           frame = 0;
         } else if (ct < 0.52) {
@@ -761,12 +792,29 @@ export class Player {
         this.renderGutsWristCannon(ctx, assets, ct, time);
         return;
       }
-    } else if (this.rageActiveTimer > 0 && this.animState === 'rage') {
+    } else if (this.animState === 'crossbow') {
+      const xt = Math.min(0.999, this.animTimer / Math.max(0.01, this.crossbowDuration));
+      key = crossbowKey;
+      // 3-frame arm-mounted repeating crossbow sequence (04O / 04P):
+      // 0 = Aim & Loaded -> 1 = Rapid Bolt Launch Snap -> 2 = Crank Reload Follow-through
+      if (xt < 0.2) {
+        frame = 0;
+      } else if (xt < 0.62) {
+        frame = 1;
+        extraScaleX = 1.03;
+        extraScaleY = 0.98;
+      } else {
+        frame = 2;
+      }
+    } else if (inRage && this.animState === 'rage') {
       key = 'hero_rage';
       frame = Math.floor(time * 7) % 4;
     } else if (this.animState === 'walk') {
-      key = 'hero_run';
+      key = inRage && assets.get('hero_rage_run') ? 'hero_rage_run' : 'hero_run';
       frame = Math.floor(this.runCycleTime) % 6;
+    } else if (inRage) {
+      key = 'hero_rage';
+      frame = Math.floor(time * 7) % 4;
     } else {
       key = 'hero_idle';
       if (this.hp < this.maxHp * 0.35) {
@@ -777,21 +825,25 @@ export class Player {
       }
     }
 
-    const runSquash = key === 'hero_run' && (frame === 1 || frame === 4) ? 0.03 : 0;
-    const bob = key === 'hero_run' ? (frame === 2 || frame === 5 ? -3 : 0) : 0;
+    const isRunning = key === 'hero_run' || key === 'hero_rage_run';
+    const isBerserkerSprite = key.startsWith('hero_rage');
+    const runSquash = isRunning && (frame === 1 || frame === 4) ? 0.03 : 0;
+    const bob = isRunning ? (frame === 2 || frame === 5 ? -3 : 0) : 0;
 
     assets.drawBottomCenter(ctx, key, this.x, this.y + bob, {
       frame,
       scaleX: 0.72 * (1 + runSquash) * extraScaleX,
       scaleY: 0.72 * (1 - runSquash) * extraScaleY,
       flipX: this.facingLeft,
-      tint: this.rageActiveTimer > 0 ? '#cc1822' : undefined,
+      tint: inRage ? '#cc1822' : undefined,
       whiteFlash:
         this.animState === 'cannon' && frame === 1
           ? 0.22
-          : this.rageActiveTimer > 0
-            ? 0.18 + Math.sin(time * 16) * 0.08
-            : 0,
+          : isBerserkerSprite
+            ? 0.06 + Math.sin(time * 12) * 0.04
+            : inRage
+              ? 0.18 + Math.sin(time * 16) * 0.08
+              : 0,
     });
   }
 
