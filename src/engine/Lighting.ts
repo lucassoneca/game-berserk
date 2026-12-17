@@ -5,22 +5,30 @@ export interface PointLight {
   x: number;
   y: number;
   radius: number;
+  /** CSS rgba template with `{A}` placeholder for subtle additive glow */
   color: string;
   intensity: number;
   flickerSpeed?: number;
   flickerAmp?: number;
   phase?: number;
+  /** Radius (world px) of the warm light pool punched out of the cold darkness lightmap */
+  punchRadius?: number;
+  /** Strength (0..1.4) of the lightmap cutout; defaults to 0.95 */
+  punchStrength?: number;
+  /** RGB for the warm/colored light punched into the lightmap (defaults to warm #ffb35c) */
+  punchRgb?: [number, number, number];
+  /** RGB for the inner luminous core of the lightmap punch (defaults to #ffe3b3) */
+  coreRgb?: [number, number, number];
 }
 
 /**
- * Post-processing & Atmosphere engine for "Sea of Stars Sombrio" (Berserk: Vale de Godo).
+ * Lighting & Post-Processing engine for "Sea of Stars Sombrio" (Berserk: Vale de Godo).
  *
- * Etapa 1:
- * - Pre-rendered, zero-allocation-per-frame color grading (desaturation + cold dusk multiply + subtle S-curve)
- * - Soft dark blue-black vignette (intensifies smoothly outside the Safe Zone)
- * - Cached monochrome film grain tile (0.03–0.05 alpha, fully toggleable)
- * - Dynamic Berserker Rage & low-Sanity visual feedback
- * All parameters live in `src/engine/visualConfig.ts`.
+ * Etapa 1: Color grading (desaturation + cold multiply + soft-light S-curve), vignette, cached film grain,
+ *          and dynamic Rage / low-Sanity visual feedback.
+ * Etapa 2: Half-resolution offscreen cold darkness lightmap punched open by flickering warm lights
+ *          (forge furnace, lanterns, glowing cottage windows, cave hearth, Puck, Berserker aura) +
+ *          restrained additive bloom cores. Zero per-frame allocations!
  */
 export class LightingSystem {
   private time = 0;
@@ -29,8 +37,16 @@ export class LightingSystem {
   private grainCanvas: HTMLCanvasElement;
   private grainPattern: CanvasPattern | null = null;
 
+  // Reusable half-resolution offscreen lightmap (resized only when viewport changes)
+  private lightmapCanvas: HTMLCanvasElement;
+  private lightmapCtx: CanvasRenderingContext2D | null;
+
   constructor(_worldW: number, _worldH: number) {
     this.grainCanvas = this.buildGrainTile(VISUAL_CONFIG.filmGrain.tileSize);
+    this.lightmapCanvas = document.createElement('canvas');
+    this.lightmapCanvas.width = 640;
+    this.lightmapCanvas.height = 360;
+    this.lightmapCtx = this.lightmapCanvas.getContext('2d');
   }
 
   private buildGrainTile(size: number): HTMLCanvasElement {
@@ -42,7 +58,6 @@ export class LightingSystem {
 
     const img = ctx.createImageData(size, size);
     const data = img.data;
-    // Fast deterministic PRNG (mulberry32) for clean monochrome analog grain
     let seed = 0x51a7b3d9;
     const nextRand = () => {
       seed = (seed + 0x6d2b79f5) | 0;
@@ -52,8 +67,7 @@ export class LightingSystem {
     };
 
     for (let i = 0; i < data.length; i += 4) {
-      // Slightly cool-biased neutral monochrome grain centered around mid-gray (128)
-      const n = (nextRand() + nextRand() - 1) * 115; // triangular distribution = smoother film grain
+      const n = (nextRand() + nextRand() - 1) * 115;
       const v = Math.max(0, Math.min(255, Math.round(128 + n)));
       data[i] = Math.max(0, v - 3);
       data[i + 1] = v;
@@ -64,24 +78,136 @@ export class LightingSystem {
     return canvas;
   }
 
+  /**
+   * Smooth multi-harmonic fire flicker (organic flame breathing, never robotic strobe).
+   */
+  private sampleFlicker(light: PointLight): number {
+    if (!VISUAL_CONFIG.lighting.flickerEnabled || !light.flickerAmp || !light.flickerSpeed) {
+      return 1;
+    }
+    const t = this.time * light.flickerSpeed;
+    const p = light.phase ?? 0;
+    const wave =
+      Math.sin(t + p) * 0.55 +
+      Math.sin(t * 1.73 + p * 1.9 + 1.1) * 0.3 +
+      Math.sin(t * 2.91 + p * 0.7 + 2.4) * 0.15;
+    return 1 + wave * light.flickerAmp;
+  }
+
   update(dt: number, _worldW: number): void {
     this.time += dt;
   }
 
+  /**
+   * Etapa 2 — Half-resolution cold overcast dusk lightmap punched open by warm dynamic point lights.
+   * Drawn in screen space using `multiply` so unlit valley areas sit in cool slate shadow (#263140)
+   * while hearths, lanterns, and lit cottage windows carve warm golden sanctuaries around them!
+   */
+  renderLightmap(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    lights: PointLight[],
+    hostileRatio = 0
+  ): void {
+    const cfg = VISUAL_CONFIG.lighting;
+    if (!cfg.enabled || !this.lightmapCtx) return;
+
+    const vw = camera.viewportW;
+    const vh = camera.viewportH;
+    const resScale = Math.max(0.25, Math.min(1, cfg.lightmapResolutionScale));
+    const lw = Math.max(1, Math.round(vw * resScale));
+    const lh = Math.max(1, Math.round(vh * resScale));
+
+    if (this.lightmapCanvas.width !== lw || this.lightmapCanvas.height !== lh) {
+      this.lightmapCanvas.width = lw;
+      this.lightmapCanvas.height = lh;
+    }
+
+    const lctx = this.lightmapCtx;
+    const clampedHostile = Math.max(0, Math.min(1, hostileRatio));
+    const darkAlpha = Math.max(
+      0,
+      Math.min(0.84, cfg.ambientDarknessAlpha + clampedHostile * cfg.outOfSafeZoneExtraDarkness)
+    );
+    const [cr, cg, cb] = cfg.ambientColdRgb;
+    // Ambient multiply base: blending toward white (255) controls darkness cleanly without crushing blacks
+    const ar = Math.round(255 * (1 - darkAlpha) + cr * darkAlpha);
+    const ag = Math.round(255 * (1 - darkAlpha) + cg * darkAlpha);
+    const ab = Math.round(255 * (1 - darkAlpha) + cb * darkAlpha);
+
+    // 1. Fill offscreen lightmap with cold overcast dusk shadow
+    lctx.save();
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.globalCompositeOperation = 'source-over';
+    lctx.globalAlpha = 1;
+    lctx.fillStyle = `rgb(${ar}, ${ag}, ${ab})`;
+    lctx.fillRect(0, 0, lw, lh);
+
+    // 2. Transform into world space at half-res and punch warm radial pools using 'lighter'
+    lctx.scale(resScale, resScale);
+    camera.applyTransform(lctx);
+    lctx.globalCompositeOperation = 'lighter';
+
+    const punchMult = cfg.lightPunchStrength;
+    for (const light of lights) {
+      const flicker = this.sampleFlicker(light);
+      const r = (light.punchRadius ?? light.radius * 1.65) * (0.94 + flicker * 0.06);
+      if (r <= 2) continue;
+
+      const strength = Math.min(1.2, (light.punchStrength ?? 0.92) * punchMult * flicker);
+      if (strength <= 0.01) continue;
+
+      const [coreR, coreG, coreB] = light.coreRgb ?? [255, 227, 179]; // #ffe3b3 warm core
+      const [midR, midG, midB] = light.punchRgb ?? [255, 179, 92]; // #ffb35c warm amber falloff
+
+      const grad = lctx.createRadialGradient(light.x, light.y, 4, light.x, light.y, r);
+      grad.addColorStop(0, `rgba(${coreR}, ${coreG}, ${coreB}, ${Math.min(1, strength).toFixed(3)})`);
+      grad.addColorStop(
+        0.38,
+        `rgba(${midR}, ${midG}, ${midB}, ${Math.min(1, strength * 0.56).toFixed(3)})`
+      );
+      grad.addColorStop(
+        0.74,
+        `rgba(${midR}, ${midG}, ${midB}, ${Math.min(1, strength * 0.16).toFixed(3)})`
+      );
+      grad.addColorStop(1, `rgba(${midR}, ${midG}, ${midB}, 0)`);
+
+      lctx.fillStyle = grad;
+      lctx.beginPath();
+      lctx.arc(light.x, light.y, r, 0, Math.PI * 2);
+      lctx.fill();
+    }
+    lctx.restore();
+
+    // 3. Multiply the smooth lightmap across the rendered world scene
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.lightmapCanvas, 0, 0, lw, lh, 0, 0, vw, vh);
+    ctx.restore();
+  }
+
+  /**
+   * Restrained additive luminous cores & warm halos drawn AFTER the lightmap pass
+   * so furnace fire, candlelit windows, and lanterns genuinely gleam without washing out sprites.
+   */
   renderWorldGlow(ctx: CanvasRenderingContext2D, lights: PointLight[]): void {
-    if (lights.length === 0) return;
+    const boost = VISUAL_CONFIG.lighting.warmGlowBoost;
+    if (lights.length === 0 || boost <= 0.01) return;
+
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const light of lights) {
-      const flicker =
-        VISUAL_CONFIG.lighting.flickerEnabled && light.flickerAmp && light.flickerSpeed
-          ? 1 + Math.sin(this.time * light.flickerSpeed + (light.phase ?? 0)) * light.flickerAmp
-          : 1;
+      const flicker = this.sampleFlicker(light);
       const r = light.radius * flicker;
-      const alpha = Math.min(0.28, light.intensity * flicker);
-      const grad = ctx.createRadialGradient(light.x, light.y, 4, light.x, light.y, r);
+      const alpha = Math.min(0.42, light.intensity * boost * flicker);
+      if (alpha <= 0.005) continue;
+
+      const grad = ctx.createRadialGradient(light.x, light.y, 2, light.x, light.y, r);
       grad.addColorStop(0, light.color.replace('{A}', alpha.toFixed(3)));
-      grad.addColorStop(0.45, light.color.replace('{A}', (alpha * 0.28).toFixed(3)));
+      grad.addColorStop(0.35, light.color.replace('{A}', (alpha * 0.36).toFixed(3)));
+      grad.addColorStop(0.7, light.color.replace('{A}', (alpha * 0.1).toFixed(3)));
       grad.addColorStop(1, light.color.replace('{A}', '0'));
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -92,11 +218,7 @@ export class LightingSystem {
   }
 
   /**
-   * Screen-space post-processing pass (runs after world pass, before HUD so UI stays razor-sharp).
-   *
-   * @param rageRatio 0..1.25 intensity while Berserker Rage is active
-   * @param sanityRatio 0..1 current player sanity ratio (low sanity adds dread heartbeat + extra grain)
-   * @param hostileRatio 0 (Vale de Godo safe zone) -> 1 (colder/darker road past the bridge toward Midland)
+   * Screen-space post-processing pass (runs after world + lightmap + warm glows, before HUD).
    */
   renderScreenAtmosphere(
     ctx: CanvasRenderingContext2D,
@@ -113,14 +235,11 @@ export class LightingSystem {
     const clampedHostile = Math.max(0, Math.min(1, hostileRatio));
     const clampedSanity = Math.max(0, Math.min(1, sanityRatio));
 
-    // =========================================================================
-    // 1. COLOR GRADING — Overcast Berserk Dusk (GPU Canvas compositing, 0 CPU pixel loops)
-    // =========================================================================
+    // 1. COLOR GRADING — Subtle unifying overcast Berserk tone
     const cg = VISUAL_CONFIG.colorGrading;
     if (cg.enabled) {
       ctx.save();
 
-      // 1A. Gentle desaturation toward earthy dark-fantasy tones
       if (cg.desaturateAlpha > 0.005) {
         ctx.globalCompositeOperation = 'saturation';
         ctx.globalAlpha = Math.min(0.65, cg.desaturateAlpha + clampedHostile * 0.08);
@@ -128,7 +247,6 @@ export class LightingSystem {
         ctx.fillRect(0, 0, w, h);
       }
 
-      // 1B. Cool overcast steel-blue multiply wash (#2b3440), deepening outside Safe Zone
       const coldAlpha = Math.max(
         0,
         Math.min(0.75, cg.coldMultiplyAlpha + clampedHostile * cg.outOfSafeZoneExtraCold)
@@ -144,7 +262,6 @@ export class LightingSystem {
         ctx.fillRect(0, 0, w, h);
       }
 
-      // 1C. Subtle S-curve contrast & leaden overcast sky->ground tonal gradient ('soft-light')
       if (cg.contrastOverlayAlpha > 0.005) {
         ctx.globalCompositeOperation = 'soft-light';
         ctx.globalAlpha = cg.contrastOverlayAlpha;
@@ -159,9 +276,7 @@ export class LightingSystem {
       ctx.restore();
     }
 
-    // =========================================================================
-    // 2. VIGNETTE — Soft cool blue-black edge framing (keeps center combat crisp)
-    // =========================================================================
+    // 2. VIGNETTE — Cool blue-black edge framing
     const vig = VISUAL_CONFIG.vignette;
     if (vig.enabled) {
       const edgeA = Math.min(0.82, vig.edgeAlpha + clampedHostile * vig.outOfSafeZoneBoost);
@@ -179,13 +294,10 @@ export class LightingSystem {
       }
     }
 
-    // =========================================================================
-    // 3. BERSERKER RAGE & LOW-SANITY FEEDBACK — Rare crimson accent & heartbeat dread
-    // =========================================================================
+    // 3. BERSERKER RAGE & LOW-SANITY FEEDBACK
     const rageCfg = VISUAL_CONFIG.rageAtmosphere;
     if (rageCfg.enabled && rageRatio > 0.01) {
       ctx.save();
-      // Subtle warm-blood shift over the cold world while Berserker Rage burns
       if (rageCfg.warmShiftAlpha > 0.005) {
         ctx.globalCompositeOperation = 'soft-light';
         ctx.globalAlpha = Math.min(0.28, rageCfg.warmShiftAlpha * rageRatio);
@@ -193,7 +305,6 @@ export class LightingSystem {
         ctx.fillRect(0, 0, w, h);
       }
 
-      // Pulsing blood-crimson edge vignette (never obscures center combat)
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       const pulse = 0.78 + Math.sin(this.time * rageCfg.pulseSpeed) * 0.22;
@@ -211,7 +322,6 @@ export class LightingSystem {
     let lowSanitySeverity = 0;
     if (sanCfg.enabled && clampedSanity < sanCfg.threshold) {
       lowSanitySeverity = (sanCfg.threshold - clampedSanity) / Math.max(0.01, sanCfg.threshold);
-      // Double-thump heartbeat envelope (lub-dub)
       const beatPhase = (this.time * sanCfg.heartbeatHz) % 1;
       const lub = Math.exp(-Math.pow((beatPhase - 0.14) / 0.06, 2));
       const dub = 0.65 * Math.exp(-Math.pow((beatPhase - 0.3) / 0.07, 2));
@@ -230,9 +340,7 @@ export class LightingSystem {
       }
     }
 
-    // =========================================================================
-    // 4. FILM GRAIN — Cached offscreen noise tile (alpha 0.03–0.05, zero allocation)
-    // =========================================================================
+    // 4. FILM GRAIN — Cached offscreen noise tile
     const grainCfg = VISUAL_CONFIG.filmGrain;
     if (grainCfg.enabled) {
       const grainAlpha = Math.min(
@@ -244,7 +352,6 @@ export class LightingSystem {
           this.grainPattern = ctx.createPattern(this.grainCanvas, 'repeat');
         }
         if (this.grainPattern) {
-          // Shift cached tile origin deterministically at ~12 Hz so grain feels subtly alive
           const tick = Math.floor(this.time * grainCfg.stepHz);
           const ox = (tick * 47) % this.grainCanvas.width;
           const oy = (tick * 83) % this.grainCanvas.height;

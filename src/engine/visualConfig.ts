@@ -89,9 +89,17 @@ export interface VisualConfig {
   /** Etapa 2: Cold darkness lightmap layer punched out by warm hearth/lantern/window lights */
   lighting: {
     enabled: boolean;
+    /** Cold overcast ambient RGB (#263140) multiplied across unlit areas */
+    ambientColdRgb: [number, number, number];
+    /** Ambient cold darkness strength inside the Safe Zone (0..1) */
     ambientDarknessAlpha: number;
+    /** Additional cold darkening outside the Safe Zone (past the stone bridge) */
     outOfSafeZoneExtraDarkness: number;
+    /** Offscreen lightmap resolution scale (0.5 = half-res = 4x cheaper + naturally soft falloff) */
     lightmapResolutionScale: number;
+    /** Strength with which lights carve warm pools out of the cold lightmap */
+    lightPunchStrength: number;
+    /** Multiplier for the subtle additive bloom halos rendered after the lightmap */
     warmGlowBoost: number;
     flickerEnabled: boolean;
   };
@@ -178,11 +186,12 @@ export const VISUAL_CONFIG: VisualConfig = {
 
   colorGrading: {
     enabled: true,
-    desaturateAlpha: 0.16,
-    coldMultiplyAlpha: 0.34,
-    outOfSafeZoneExtraCold: 0.18,
+    desaturateAlpha: 0.14,
+    // Kept subtle now that Etapa 2's cold lightmap carries the primary dusk darkness (punched open by warm lights)
+    coldMultiplyAlpha: 0.12,
+    outOfSafeZoneExtraCold: 0.08,
     coldTintRgb: [43, 52, 64], // #2b3440
-    contrastOverlayAlpha: 0.14,
+    contrastOverlayAlpha: 0.12,
   },
 
   vignette: {
@@ -216,10 +225,12 @@ export const VISUAL_CONFIG: VisualConfig = {
   },
 
   lighting: {
-    enabled: false, // Activated in Etapa 2
-    ambientDarknessAlpha: 0.52,
+    enabled: true,
+    ambientColdRgb: [38, 49, 64], // #263140 moody Berserk blue-slate dusk
+    ambientDarknessAlpha: 0.48,
     outOfSafeZoneExtraDarkness: 0.16,
     lightmapResolutionScale: 0.5,
+    lightPunchStrength: 1.0,
     warmGlowBoost: 1.0,
     flickerEnabled: true,
   },

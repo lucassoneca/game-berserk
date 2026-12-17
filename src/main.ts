@@ -1061,55 +1061,112 @@ class BerserkSafeZoneGame {
       item.draw(ctx);
     }
 
-    // VFX & Particles pass
+    // VFX & Sprite Effects pass
     this.vfx.renderWorld(ctx, this.assets);
 
-    // Dynamic Point Lights (Forge Hearth, Braziers, Erica's Lantern, Midland Barrier, Muzzle Flash)
+    ctx.restore();
+
+    // Smoothly transition colder/darker as Guts crosses east of the stone bridge toward Midland
+    const hostileRatio = Math.max(0, Math.min(1, (this.player.x - 2080) / 360));
+
+    // Build dynamic light list (Warm houses/hearths/lanterns, Puck, rare blood-crimson accents, muzzle flash)
     const dynamicLights: PointLight[] = [...this.map.staticLights];
-    // Midland barrier crimson glow (minimal)
+
+    // Puck's gentle elf-cyan aura (provides tiny personal light as he accompanies Guts)
+    const puck = this.npcs.find((n) => n.id === 'puck');
+    if (puck) {
+      dynamicLights.push({
+        x: puck.x,
+        y: puck.y - 36,
+        radius: 78,
+        punchRadius: 175,
+        punchStrength: 0.62,
+        color: 'rgba(136, 228, 245, {A})',
+        coreRgb: [204, 246, 255],
+        punchRgb: [130, 212, 232],
+        intensity: 0.13,
+        flickerSpeed: 3.4,
+        flickerAmp: 0.08,
+        phase: 0.5,
+      });
+    }
+
+    // Rare ominous blood-crimson light when Berserker Rage is unleashed
+    if (this.player.rageActiveTimer > 0) {
+      dynamicLights.push({
+        x: this.player.x,
+        y: this.player.y - 44,
+        radius: 125,
+        punchRadius: 225,
+        punchStrength: 0.78,
+        color: 'rgba(198, 47, 47, {A})',
+        coreRgb: [245, 110, 102],
+        punchRgb: [198, 47, 47],
+        intensity: 0.2,
+        flickerSpeed: 7.5,
+        flickerAmp: 0.12,
+      });
+    }
+
+    // Midland exit Brand barrier — rare frightening crimson accent
     dynamicLights.push({
       x: 2660,
       y: 1105,
-      radius: 105,
-      color: 'rgba(225, 34, 48, {A})',
-      intensity: 0.1,
-      flickerSpeed: 4.2,
+      radius: 120,
+      punchRadius: 230,
+      punchStrength: 0.72,
+      color: 'rgba(198, 47, 47, {A})',
+      coreRgb: [236, 98, 92],
+      punchRgb: [168, 36, 36],
+      intensity: 0.15,
+      flickerSpeed: 3.8,
       flickerAmp: 0.1,
     });
-    // Altar glow (minimal)
+    // Sacrifice Altar — subtle cursed crimson pulse
     dynamicLights.push({
       x: 2480,
       y: 505,
-      radius: 85,
-      color: 'rgba(210, 42, 42, {A})',
-      intensity: 0.08,
-      flickerSpeed: 5.0,
-      flickerAmp: 0.08,
+      radius: 95,
+      punchRadius: 185,
+      punchStrength: 0.55,
+      color: 'rgba(168, 36, 36, {A})',
+      coreRgb: [224, 88, 84],
+      punchRgb: [142, 31, 31],
+      intensity: 0.12,
+      flickerSpeed: 4.4,
+      flickerAmp: 0.09,
     });
     if (this.muzzleFlashLight) {
       dynamicLights.push({
         x: this.muzzleFlashLight.x,
         y: this.muzzleFlashLight.y,
-        radius: 135,
-        color: 'rgba(255, 165, 62, {A})',
-        intensity: 0.22,
+        radius: 155,
+        punchRadius: 310,
+        punchStrength: 1.15,
+        color: 'rgba(255, 179, 92, {A})',
+        coreRgb: [255, 240, 200],
+        punchRgb: [255, 172, 78],
+        intensity: 0.3,
       });
     }
 
+    // 1B. ETAPA 2 — COLD DUSK LIGHTMAP PUNCHED OPEN BY WARM LIGHTS (multiply)
+    this.lighting.renderLightmap(ctx, this.camera, dynamicLights, hostileRatio);
+
+    // 1C. RESTRAINED ADDITIVE WARM BLOOM CORES & FLOATING TEXTS (drawn over lightmap so fire/damage stay crisp!)
+    ctx.save();
+    this.camera.applyTransform(ctx);
     this.lighting.renderWorldGlow(ctx, dynamicLights);
     this.vfx.renderFloatingTexts(ctx, this.assets);
-
     ctx.restore();
 
-    // 2. SCREEN SPACE ATMOSPHERE & HUD PASS
+    // 2. SCREEN SPACE ATMOSPHERE (Color Grading, Vignette, Rage/Sanity Dread, Film Grain) & HUD PASS
     const baseRageRatio =
       this.player.rageActiveTimer > 0 ? Math.min(1, this.player.rageActiveTimer / 1.5) : 0;
     const rageRatio = this.player.isBeastUnleashed()
       ? Math.min(1.25, baseRageRatio * 1.25)
       : baseRageRatio;
     const sanityRatio = this.player.getSanityRatio();
-    // Smoothly transition colder/darker as Guts crosses east of the stone bridge toward Midland
-    const hostileRatio = Math.max(0, Math.min(1, (this.player.x - 2080) / 360));
     this.lighting.renderScreenAtmosphere(ctx, this.camera, rageRatio, sanityRatio, hostileRatio);
 
     if (this.started) {
