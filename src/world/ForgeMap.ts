@@ -48,6 +48,9 @@ export class ForgeMap {
   readonly zones: ZoneLabel[] = [];
 
   private groundCanvas: HTMLCanvasElement;
+  private bankOverlayCanvas: HTMLCanvasElement;
+  private readonly bankOverlayX = 1860;
+  private readonly bankOverlayW = 620;
   private riverClipPath: Path2D | null = null;
   private waterPattern: CanvasPattern | null = null;
   private flowPattern: CanvasPattern | null = null;
@@ -58,9 +61,14 @@ export class ForgeMap {
     this.groundCanvas.width = this.width;
     this.groundCanvas.height = this.height;
 
+    this.bankOverlayCanvas = document.createElement('canvas');
+    this.bankOverlayCanvas.width = this.bankOverlayW;
+    this.bankOverlayCanvas.height = this.height;
+
     this.defineZones();
     this.buildRiverGeometry();
     this.buildGroundCache();
+    this.buildRiverBankOverlay();
     this.populatePropsAndLights();
   }
 
@@ -335,31 +343,40 @@ export class ForgeMap {
   }
 
   private getBankEdgeOffset(y: number, side: -1 | 1): number {
-    // Subtle organic shoreline wobble so banks never look ruler-straight
+    // Multi-frequency organic shoreline wobble so banks curve naturally like a real mountain river
     const phase = side < 0 ? 0.4 : 2.7;
-    return Math.sin(y * 0.029 + phase) * 5.5 + Math.cos(y * 0.067 - phase) * 3.0;
+    return (
+      Math.sin(y * 0.024 + phase) * 8.5 +
+      Math.cos(y * 0.059 - phase * 1.3) * 4.5 +
+      Math.sin(y * 0.13 + phase * 2.1) * 2.2
+    );
   }
 
-  private createRiverPath(extraPad = 0): Path2D {
+  private getBankX(y: number, side: -1 | 1, extraPad = 0): number {
+    const cx = this.getStreamCenterX(y);
+    const hw = this.getStreamHalfWidth(y) + extraPad + this.getBankEdgeOffset(y, side);
+    return side < 0 ? cx - hw : cx + hw;
+  }
+
+  private createRiverPath(extraPad = 0, offsetX = 0): Path2D {
     const path = new Path2D();
-    const step = 16;
+    const step = 12;
     for (let y = -step; y <= this.height + step; y += step) {
-      const cx = this.getStreamCenterX(y);
-      const hw = this.getStreamHalfWidth(y) + extraPad + this.getBankEdgeOffset(y, -1);
-      if (y === -step) path.moveTo(cx - hw, y);
-      else path.lineTo(cx - hw, y);
+      const bx = this.getBankX(y, -1, extraPad) - offsetX;
+      if (y === -step) path.moveTo(bx, y);
+      else path.lineTo(bx, y);
     }
     for (let y = this.height + step; y >= -step; y -= step) {
-      const cx = this.getStreamCenterX(y);
-      const hw = this.getStreamHalfWidth(y) + extraPad + this.getBankEdgeOffset(y, 1);
-      path.lineTo(cx + hw, y);
+      const bx = this.getBankX(y, 1, extraPad) - offsetX;
+      path.lineTo(bx, y);
     }
     path.closePath();
     return path;
   }
 
   private buildRiverGeometry(): void {
-    this.riverClipPath = this.createRiverPath(0);
+    // Expand water clip slightly (+14px) so the feathered bank overlay hides the hard clip edge 100%!
+    this.riverClipPath = this.createRiverPath(14);
     const waterImg = this.assets.get('tile_agua_rio')?.image;
     const flowImg = this.assets.get('tile_agua_corrente')?.image;
     const gctx = this.groundCanvas.getContext('2d');
@@ -372,44 +389,224 @@ export class ForgeMap {
   }
 
   private drawStreamBed(ctx: CanvasRenderingContext2D): void {
-    const dampOuter = this.createRiverPath(24);
-    const mudRim = this.createRiverPath(9);
-    const waterPath = this.riverClipPath ?? this.createRiverPath(0);
-
+    // Keep the dark fallback bed well inside the water channel (-12px) so groundCanvas
+    // preserves 100% painted dirt/grass all the way to the shoreline for buildRiverBankOverlay().
+    const innerBed = this.createRiverPath(-12);
     ctx.save();
-    // 1) Soft damp-earth moisture stain where soil meets the river
-    ctx.save();
-    ctx.filter = 'blur(8px)';
-    ctx.fillStyle = 'rgba(26, 22, 17, 0.36)';
-    ctx.fill(dampOuter);
-    ctx.restore();
-
-    // 2) Carved wet clay & mossy earth embankment rim with crisp dark-fantasy ink edge
-    ctx.fillStyle = '#3a342a';
-    ctx.fill(mudRim);
-    ctx.strokeStyle = 'rgba(18, 16, 12, 0.72)';
-    ctx.lineWidth = 3.2;
-    ctx.stroke(mudRim);
-
-    // 3) Subtle mossy bank grass lip overhanging the wet mud edge
-    ctx.strokeStyle = 'rgba(64, 76, 46, 0.55)';
-    ctx.lineWidth = 5;
-    ctx.setLineDash([18, 14, 9, 12]);
-    ctx.stroke(mudRim);
-    ctx.setLineDash([]);
-
-    // 4) Deep water fallback bed underneath the live animated tile_agua_rio layer
-    ctx.fillStyle = '#223a44';
-    ctx.fill(waterPath);
+    ctx.fillStyle = '#203640';
+    ctx.fill(innerBed);
     ctx.restore();
   }
 
   /**
-   * Returns true if a point is inside the mountain river and NOT on the stone arch bridge deck.
+   * Pre-render a natural, organic, feathered riverbank overlay drawn ON TOP of the animated river water:
+   * - Softly blends the real groundCanvas dirt/grass texture over the water's edge (eliminates hard vector cut!)
+   * - Adds soft damp-earth moisture & gentle shallow-water shading (no flat curb, no dashed highway stripe!)
+   * - Scatters hand-inked Berserk-style river rocks, pebbles, and mossy bank grass tufts along both shorelines.
+   */
+  private buildRiverBankOverlay(): void {
+    const ctx = this.bankOverlayCanvas.getContext('2d');
+    if (!ctx) return;
+    const ox = this.bankOverlayX;
+    const ow = this.bankOverlayW;
+
+    ctx.clearRect(0, 0, ow, this.height);
+
+    // 1) Soft blurred shallow-water shadow right along the inner shoreline (fades smoothly into water)
+    const innerWaterPath = this.createRiverPath(2, ox);
+    const bankOuterPath = this.createRiverPath(28, ox);
+
+    ctx.save();
+    ctx.clip(innerWaterPath);
+    ctx.filter = 'blur(10px)';
+    ctx.strokeStyle = 'rgba(14, 24, 28, 0.52)';
+    ctx.lineWidth = 22;
+    ctx.stroke(innerWaterPath);
+    ctx.filter = 'none';
+    ctx.restore();
+
+    // 2) Copy the real painted ground texture (dirt, grass, wildflowers) onto the overlay,
+    //    then carve out the river interior with a soft feathered alpha transition so ground melts into water!
+    const groundStrip = document.createElement('canvas');
+    groundStrip.width = ow;
+    groundStrip.height = this.height;
+    const gctx = groundStrip.getContext('2d');
+    if (gctx) {
+      // Grab the exact painted ground around the river
+      gctx.drawImage(this.groundCanvas, ox, 0, ow, this.height, 0, 0, ow, this.height);
+
+      // Keep only the shoreline collar (within ~52px outside the water) so we don't overdraw the whole map
+      gctx.globalCompositeOperation = 'destination-in';
+      const collarPath = this.createRiverPath(52, ox);
+      gctx.fillStyle = '#ffffff';
+      gctx.fill(collarPath);
+
+      // Softly darken the wet earth right near the waterline (within ~24px) for natural moisture
+      gctx.globalCompositeOperation = 'source-atop';
+      gctx.filter = 'blur(9px)';
+      gctx.fillStyle = 'rgba(22, 18, 13, 0.42)';
+      gctx.fill(bankOuterPath);
+      gctx.filter = 'none';
+
+      // Carve out the water channel with a smooth 9px blurred feather (no sharp cutout!)
+      gctx.globalCompositeOperation = 'destination-out';
+      gctx.filter = 'blur(7px)';
+      gctx.fillStyle = '#000000';
+      gctx.fill(this.createRiverPath(-2, ox));
+      gctx.filter = 'none';
+
+      // Second crisp-but-soft inner cutout to guarantee clear water center
+      gctx.fill(this.createRiverPath(-7, ox));
+
+      ctx.drawImage(groundStrip, 0, 0);
+    }
+
+    // 3) Hand-inked Berserk-style riverbank stones, pebbles, wet mud pockets & overhanging moss/grass tufts
+    let seed = 9482713;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const drawInkedRiverRock = (rx: number, ry: number, radX: number, radY: number, rot: number, wet: boolean) => {
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.rotate(rot);
+
+      // Soft water/ground contact shadow
+      ctx.fillStyle = wet ? 'rgba(12, 22, 26, 0.45)' : 'rgba(18, 16, 13, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(1.5, 2.5, radX * 1.12, radY * 1.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Irregular hand-drawn rock polygon
+      ctx.beginPath();
+      const pts = 7;
+      for (let i = 0; i < pts; i++) {
+        const a = (i / pts) * Math.PI * 2;
+        const jitter = 0.82 + rand() * 0.3;
+        const px = Math.cos(a) * radX * jitter;
+        const py = Math.sin(a) * radY * jitter;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+
+      // Earthy slate-stone gradient matching tile_terra_trilha & bridge stone palette
+      const grad = ctx.createLinearGradient(-radX, -radY, radX, radY);
+      if (wet) {
+        grad.addColorStop(0, '#6a6f67');
+        grad.addColorStop(0.55, '#4d524c');
+        grad.addColorStop(1, '#313837');
+      } else {
+        grad.addColorStop(0, '#857d70');
+        grad.addColorStop(0.55, '#645d52');
+        grad.addColorStop(1, '#433e36');
+      }
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Subtle top highlight & dark ink outline
+      ctx.strokeStyle = 'rgba(20, 18, 15, 0.82)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Occasional tiny moss patch on larger shoreline stones
+      if (radX > 7 && rand() < 0.45) {
+        ctx.fillStyle = 'rgba(72, 88, 52, 0.65)';
+        ctx.beginPath();
+        ctx.ellipse(-radX * 0.25, -radY * 0.25, radX * 0.42, radY * 0.32, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const drawBankGrassTuft = (gx: number, gy: number, leanDir: number) => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      const blades = 3 + Math.floor(rand() * 3);
+      for (let b = 0; b < blades; b++) {
+        const bx = gx + (rand() - 0.5) * 9;
+        const by = gy + (rand() - 0.5) * 5;
+        const h = 6 + rand() * 7;
+        const lean = leanDir * (2 + rand() * 4.5) + (rand() - 0.5) * 3;
+        ctx.strokeStyle = b % 2 === 0 ? '#3a462c' : '#53613e';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.quadraticCurveTo(bx + lean * 0.4, by - h * 0.6, bx + lean, by - h);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    // Walk along both shorelines and dress them organically with stones, gravel & overhanging grass tufts
+    for (const side of [-1, 1] as const) {
+      for (let y = 18; y < this.height - 18; y += 16 + Math.floor(rand() * 14)) {
+        // Keep the stone bridge deck entrance & arch abutments clean (y: 1085..1255)
+        if (y > 1085 && y < 1255) continue;
+
+        const edgeX = this.getBankX(y, side, 0) - ox;
+
+        // Shoreline rocks & cobbles nestled right at the water-earth transition
+        if (rand() < 0.72) {
+          const inset = (rand() - 0.42) * 16; // straddles waterline naturally
+          const rx = edgeX + side * inset;
+          const ry = y + (rand() - 0.5) * 10;
+          const radX = 4.5 + rand() * 8.5;
+          const radY = radX * (0.58 + rand() * 0.28);
+          drawInkedRiverRock(rx, ry, radX, radY, (rand() - 0.5) * 0.8, inset < 3);
+
+          // Tiny companion pebbles around larger stones
+          if (radX > 8) {
+            for (let k = 0; k < 2; k++) {
+              const px = rx + (rand() - 0.5) * 18;
+              const py = ry + (rand() - 0.5) * 12;
+              drawInkedRiverRock(px, py, 2.5 + rand() * 3, 2 + rand() * 2.2, rand(), inset < 4);
+            }
+          }
+        }
+
+        // Overhanging mossy grass tufts peeking from the bank edge toward the water
+        if (rand() < 0.68) {
+          const gx = edgeX + side * (5 + rand() * 14);
+          const gy = y + (rand() - 0.5) * 12;
+          drawBankGrassTuft(gx, gy, -side);
+        }
+      }
+    }
+  }
+
+  /**
+   * Exact arched geometry of the double-arch stone bridge centered at (2160, 1272), scale 1.05.
+   * Returns world-space Y bands for the walkable cobblestone deck and the solid north/south parapet walls.
+   */
+  private getBridgeGeometry(x: number): {
+    inBridgeX: boolean;
+    deckTop: number;
+    deckBot: number;
+    northWallTop: number;
+    southWallBot: number;
+  } {
+    const halfSpan = 232;
+    const dx = Math.abs(x - 2160);
+    const u = Math.min(1, dx / halfSpan);
+    const archDrop = u * u * 36;
+    return {
+      inBridgeX: dx <= halfSpan,
+      northWallTop: 1072 + archDrop,
+      deckTop: 1108 + archDrop,
+      deckBot: 1152 + archDrop,
+      southWallBot: 1206 + archDrop,
+    };
+  }
+
+  /**
+   * Returns true if a point is inside the mountain river and NOT on the walkable stone bridge deck.
    */
   isBlockedByStream(x: number, y: number): boolean {
-    // Horizontal stone arch bridge crossing corridor centered at (2160, 1138)
-    if (Math.abs(y - 1138) < 38 && Math.abs(x - 2160) < 220) {
+    const bg = this.getBridgeGeometry(x);
+    if (bg.inBridgeX && y >= bg.deckTop - 2 && y <= bg.deckBot + 2) {
       return false;
     }
     const sx = this.getStreamCenterX(y);
@@ -565,7 +762,7 @@ export class ForgeMap {
       shadowKey: null,
       sortOffsetY: -450,
     });
-    // Foreground stone parapet wall & bollards (Y-sorted at south deck edge so Guts's boots pass cleanly behind it!)
+    // Foreground stone parapet wall & bollards (Y-sorted just below the deck so Guts's boots pass cleanly behind it!)
     addProp({
       id: 'wooden_bridge_front',
       spriteKey: 'poi_ponte_madeira_frente',
@@ -573,7 +770,7 @@ export class ForgeMap {
       y: 1272,
       scale: 1.05,
       shadowKey: null,
-      sortOffsetY: -86,
+      sortOffsetY: -80,
     });
 
     // Simple rustic barricades marking the exit road border
@@ -679,19 +876,7 @@ export class ForgeMap {
         }
       }
 
-      // Layer 3: Bank overhang depth shadow & delicate animated shoreline foam
-      ctx.strokeStyle = 'rgba(10, 18, 22, 0.58)';
-      ctx.lineWidth = 24;
-      ctx.stroke(this.riverClipPath);
-
-      ctx.strokeStyle = 'rgba(186, 212, 218, 0.28)';
-      ctx.lineWidth = 3.0;
-      ctx.setLineDash([20, 16, 10, 22]);
-      ctx.lineDashOffset = -this.waterTime * 26;
-      ctx.stroke(this.riverClipPath);
-      ctx.setLineDash([]);
-
-      // Layer 4: Soft cast shadow beneath the stone bridge arches onto the flowing water
+      // Layer 3: Soft cast shadow beneath the stone bridge arches onto the flowing water
       const bridgeGrad = ctx.createLinearGradient(0, 1145, 0, 1278);
       bridgeGrad.addColorStop(0, 'rgba(8, 14, 18, 0.52)');
       bridgeGrad.addColorStop(0.7, 'rgba(8, 14, 18, 0.34)');
@@ -699,7 +884,7 @@ export class ForgeMap {
       ctx.fillStyle = bridgeGrad;
       ctx.fillRect(1980, 1145, 360, 133);
 
-      // Layer 5: Subtle animated white-water wake splitting around the central stone cutwater pier
+      // Layer 4: Subtle animated white-water wake splitting around the central stone cutwater pier
       const wakePhase = (this.waterTime * 1.6) % 1;
       ctx.strokeStyle = `rgba(196, 220, 226, ${(0.38 * (1 - wakePhase * 0.55)).toFixed(2)})`;
       ctx.lineWidth = 2.0;
@@ -711,6 +896,9 @@ export class ForgeMap {
 
       ctx.restore();
     }
+
+    // Natural feathered riverbank overlay (painted dirt/grass melting into water + hand-inked shore stones & reeds)
+    ctx.drawImage(this.bankOverlayCanvas, this.bankOverlayX, 0);
   }
 
   /**
@@ -733,16 +921,54 @@ export class ForgeMap {
       }
     }
 
-    if (this.isBlockedByStream(nx, ny)) {
+    // 1) Solid arched stone bridge parapet walls (North wall & South wall) using minimum-penetration push
+    const bridgeHalfSpan = 232;
+    const bridgeLeft = 2160 - bridgeHalfSpan;
+    const bridgeRight = 2160 + bridgeHalfSpan;
+
+    if (nx + radius > bridgeLeft && nx - radius < bridgeRight) {
+      const clampedX = Math.max(bridgeLeft, Math.min(bridgeRight, nx));
+      const bg = this.getBridgeGeometry(clampedX);
+
+      // Helper to resolve collision against an arched solid wall band [wallTop..wallBot]
+      const resolveWallBand = (wallTop: number, wallBot: number) => {
+        if (ny + radius > wallTop && ny - radius < wallBot) {
+          const penTop = ny + radius - wallTop;      // push north (up)
+          const penBot = wallBot - (ny - radius);    // push south (down)
+          const penLeft = nx + radius - bridgeLeft;  // push west (left)
+          const penRight = bridgeRight - (nx - radius); // push east (right)
+          const minPen = Math.min(penTop, penBot, penLeft, penRight);
+          if (minPen === penTop) ny = wallTop - radius;
+          else if (minPen === penBot) ny = wallBot + radius;
+          else if (minPen === penLeft) nx = bridgeLeft - radius;
+          else nx = bridgeRight + radius;
+        }
+      };
+
+      // North stone parapet wall: solid masonry from northWallTop..deckTop (adjusted by player foot radius)
+      // Note: player's foot pivot is at ny; deckTop..deckBot is the exact allowed foot corridor.
+      resolveWallBand(bg.northWallTop, bg.deckTop - radius + 4);
+      // South stone parapet wall & lower arch masonry: solid from deckBot..southWallBot
+      resolveWallBand(bg.deckBot + radius - 4, bg.southWallBot);
+    }
+
+    // 2) River water collision everywhere outside the walkable cobblestone deck
+    const bgNow = this.getBridgeGeometry(nx);
+    const onBridgeDeck =
+      bgNow.inBridgeX && ny >= bgNow.deckTop - 2 && ny <= bgNow.deckBot + 2;
+
+    if (!onBridgeDeck && this.isBlockedByStream(nx, ny)) {
       const sx = this.getStreamCenterX(ny);
-      const hw = this.getStreamHalfWidth(ny) + 9;
-      // Keep the player cleanly inside the stone bridge parapet walls if they press up/down while crossing
-      if (Math.abs(nx - 2160) < hw - 6 && Math.abs(ny - 1138) < 76) {
-        ny = ny < 1138 ? 1138 - 37 : 1138 + 37;
-      } else {
-        if (nx < sx) nx = sx - hw;
-        else nx = sx + hw;
-      }
+      const hw = this.getStreamHalfWidth(ny) + 9 + radius * 0.4;
+      if (nx < sx) nx = sx - hw;
+      else nx = sx + hw;
+    }
+
+    // 3) Final guard: while crossing over the river channel on the bridge, stay strictly inside the cobblestone deck
+    const sxFinal = this.getStreamCenterX(ny);
+    const hwFinal = this.getStreamHalfWidth(ny) + 6;
+    if (onBridgeDeck && Math.abs(nx - sxFinal) < hwFinal && bgNow.inBridgeX) {
+      ny = Math.max(bgNow.deckTop + 4, Math.min(bgNow.deckBot - 4, ny));
     }
 
     return { x: nx, y: ny };
