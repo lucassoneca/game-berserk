@@ -234,8 +234,6 @@ class BerserkSafeZoneGame {
     if (!this.player.startRoll(dx, dy)) return;
 
     this.audio.playDodgeRoll();
-    // Kick up dark mountain dust at takeoff
-    this.vfx.spawnSparkBurst(this.player.x, this.player.y, 10, '#8d8373');
   }
 
   private performSwordSlash(): void {
@@ -263,24 +261,6 @@ class BerserkSafeZoneGame {
     const arcLimits: Record<1 | 2 | 3 | 4, number> = { 1: 1.95, 2: 2.1, 3: 2.35, 4: Math.PI };
 
     const range = this.player.getSwordRange() * rangeMults[step];
-    const slashX = this.player.x + Math.cos(angle) * (range * 0.55);
-    const slashY = this.player.y + Math.sin(angle) * (range * 0.35);
-
-    // Clean metallic steel wind-slash sparks on swing (pure melee — no projectiles, no blood unless hitting an enemy mob)
-    if (isFinisher) {
-      // 360° whirlwind steel-wind burst around Guts on the 4th combo finisher
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        this.vfx.spawnSparkBurst(
-          this.player.x + Math.cos(a) * 48,
-          this.player.y - 24 + Math.sin(a) * 26,
-          3,
-          '#e2e8f2'
-        );
-      }
-    } else {
-      this.vfx.spawnSparkBurst(slashX, slashY - 18, 4 + step * 2, '#d4dde8');
-    }
 
     // Apply combo arc damage (4th hit cleaves 360° with +20% bonus crit!)
     this.applyMeleeArcDamage(angle, range, dmgMults[step], arcLimits[step], isFinisher ? 0.2 : 0);
@@ -310,7 +290,6 @@ class BerserkSafeZoneGame {
       duration: 0.28,
       frames: 1,
     });
-    this.vfx.spawnSparkBurst(x, y - 26, isCrit ? 16 : 9, '#b81824');
   }
 
   private isInMeleeArc(
@@ -350,7 +329,6 @@ class BerserkSafeZoneGame {
       this.player.addRage(isCrit ? 14 : 8);
       this.audio.playHitClang(isCrit);
       this.camera.shake(isCrit ? 7.5 : 4, 0.18);
-      this.vfx.spawnSparkBurst(dummy.x, dummy.y - 36, isCrit ? 16 : 9, isCrit ? '#ffd166' : '#d6b274');
       this.vfx.spawnFloatingText(
         isCrit ? `${dmg}!` : `${dmg}`,
         dummy.x,
@@ -379,7 +357,6 @@ class BerserkSafeZoneGame {
     cart.flashTimer = 0.14;
     cart.shakeTimer = 0.22;
     this.audio.playHitClang(false);
-    this.vfx.spawnSparkBurst(cart.x, cart.y - 18, 9, '#d6a465');
     this.vfx.spawnFloatingText(
       `${dmg}`,
       cart.x,
@@ -402,7 +379,6 @@ class BerserkSafeZoneGame {
           this.player.save();
           this.hud.showToast(`Saque encontrado: ${loot.name} (${RARITY_LABELS[loot.rarity]}) → Inventário [I]`);
         }
-        this.vfx.spawnSparkBurst(cart.x, cart.y - 14, 18, '#f5c65c');
         this.camera.shake(6, 0.2);
       }
     }
@@ -431,8 +407,6 @@ class BerserkSafeZoneGame {
     const muzzleX = this.player.x + facingDir * 36 + Math.cos(angle) * 14;
     const muzzleY = this.player.y - 26 + Math.sin(angle) * 14;
     this.muzzleFlashLight = { x: muzzleX, y: muzzleY - 6, timer: 0.15 };
-    this.vfx.spawnSparkBurst(muzzleX, muzzleY, 16, '#ff983c');
-    this.vfx.spawnSparkBurst(muzzleX - Math.cos(angle) * 6, muzzleY, 10, '#8d949e');
 
     const cannonId = this.player.equipped.cannon.templateId;
     const isBlackfire = cannonId === 'blackfire_cannon';
@@ -486,7 +460,6 @@ class BerserkSafeZoneGame {
     const facingDir = this.player.facingLeft ? -1 : 1;
     const muzzleX = this.player.x + facingDir * 32 + Math.cos(angle) * 10;
     const muzzleY = this.player.y - 44 + Math.sin(angle) * 8;
-    this.vfx.spawnSparkBurst(muzzleX, muzzleY, 5, '#dbe6f2');
 
     const baseDmg = this.player.getCrossbowDamage();
     for (let i = 0; i < bolts; i++) {
@@ -532,7 +505,6 @@ class BerserkSafeZoneGame {
       frames: 1,
       additive: true,
     });
-    this.vfx.spawnSparkBurst(this.player.x, this.player.y - 24, 24, '#e02832');
     this.hud.showToast('FÚRIA BERSERKER ATIVADA — Dano & Velocidade Duplicados (8s)');
   }
 
@@ -554,7 +526,6 @@ class BerserkSafeZoneGame {
             this.player.grantItem(id);
             this.player.save();
             this.audio.playAnvilHammer();
-            this.vfx.spawnSparkBurst(npc.x, npc.y - 28, 20, '#ffae42');
             this.hud.showToast(`Aprimorado: ${getItemStageName(id, this.player.getItemLevel(id))}!`);
           },
           onBuyGear: (merchant: 'godo' | 'rickert', item: GearItem) => {
@@ -565,7 +536,6 @@ class BerserkSafeZoneGame {
               this.merchantStock[merchant].splice(idx, 1);
             }
             this.audio.playAnvilHammer();
-            this.vfx.spawnSparkBurst(npc.x, npc.y - 28, 18, '#e8cfa0');
             this.hud.showToast(`Comprado: ${item.name} (${RARITY_LABELS[item.rarity]}) → Inventário [I]`);
           },
           onBuyAmmo: (pack: AmmoPackDef) => {
@@ -592,7 +562,6 @@ class BerserkSafeZoneGame {
             this.player.rage = this.player.maxRage;
             this.player.save();
             this.audio.playHealShimmer();
-            this.vfx.spawnElfDust(this.player.x, this.player.y, 18);
             this.hud.showToast('Vida e Fúria restauradas junto à forja de Godo!');
           },
           onTogglePuckFollow: () => {
@@ -612,14 +581,12 @@ class BerserkSafeZoneGame {
             this.player.restoreSanityWithCasca(false);
             this.player.save();
             this.audio.playHealShimmer();
-            this.vfx.spawnElfDust(this.player.x, this.player.y - 30, 14);
             this.hud.showToast('Sanidade restaurada a 100% ao lado de Casca.');
           },
           onReceiveCascaBlessing: () => {
             this.player.restoreSanityWithCasca(true);
             this.player.save();
             this.audio.playHealShimmer();
-            this.vfx.spawnElfDust(this.player.x, this.player.y - 30, 18);
             this.hud.showToast('Promessa da Caverna: +2.5s Fúria Segura, +10% Crítico e -50% perda de Sanidade!');
           },
           onUnlockMemory: (id: MemoryId) => {
@@ -627,7 +594,6 @@ class BerserkSafeZoneGame {
             const mem = MEMORY_MAP[id];
             this.player.save();
             this.audio.playHealShimmer();
-            this.vfx.spawnElfDust(this.player.x, this.player.y - 35, 22);
             this.hud.showToast(`Memória Relembrada: ${mem.title} (${mem.bonusText})`);
           },
           onClose: () => {
@@ -643,7 +609,6 @@ class BerserkSafeZoneGame {
       chest.state = 'opening';
       chest.animTimer = 0;
       this.audio.playChestOpen();
-      this.vfx.spawnSparkBurst(chest.x, chest.y - 22, 22, '#ffd166');
 
       this.player.openedChests.add(chest.id);
       const goldGained = this.player.addGold(chest.rewardGold);
@@ -676,20 +641,6 @@ class BerserkSafeZoneGame {
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
 
-      // Heavy gunpowder smoke & burning ember wake behind the iron hand-cannonball
-      if (pr.kind === 'cannon') {
-        if (Math.random() < 0.82) {
-          this.vfx.spawnCannonSmoke(pr.x, pr.y, -pr.vx * 0.1, -pr.vy * 0.1, !!pr.isBlackfire);
-        }
-        if (Math.random() < 0.7) {
-          this.vfx.spawnEmber(
-            pr.x,
-            pr.y - 16,
-            pr.isBlackfire ? '#c94aff' : Math.random() > 0.4 ? '#ff8b2b' : '#ffd166'
-          );
-        }
-      }
-
       // Check collision with Training Dummy
       if (!pr.hitIds.has('dummy')) {
         const d = Math.hypot(pr.x - dummy.x, pr.y - dummy.y);
@@ -710,7 +661,6 @@ class BerserkSafeZoneGame {
             pr.life = 0;
           } else {
             this.audio.playHitClang(pr.isCrit);
-            this.vfx.spawnSparkBurst(dummy.x, dummy.y - 32, 8, '#ffd485');
           }
         }
       }
@@ -751,7 +701,6 @@ class BerserkSafeZoneGame {
       frames: 1,
       additive: true,
     });
-    this.vfx.spawnSparkBurst(x, y - 16, 22, '#ff7d2e');
     this.muzzleFlashLight = { x, y: y - 12, timer: 0.22 };
 
     for (const cart of this.interactables.carts) {
@@ -822,19 +771,16 @@ class BerserkSafeZoneGame {
 
     if (!this.input.uiBlocksInput && this.started) {
       const move = this.input.getMoveVector();
-      const wasRolling = this.player.isRolling();
       this.player.update(
         dt,
         move.x,
         move.y,
         (x, y, r) => this.map.resolveMovement(x, y, r),
         (heal) => {
-          this.vfx.spawnElfDust(this.player.x, this.player.y, 6);
           this.vfx.spawnFloatingText(`+${heal} HP`, this.player.x, this.player.y - 84, '#7ce8ff', 15);
         },
         (selfDmg) => {
           this.camera.shake(3.5, 0.14);
-          this.vfx.spawnSparkBurst(this.player.x, this.player.y - 34, 8, '#c91c2b');
           this.vfx.spawnFloatingText(
             `-${selfDmg} HP (Besta!)`,
             this.player.x,
@@ -845,14 +791,6 @@ class BerserkSafeZoneGame {
           );
         }
       );
-      // Kick up continuous dirt/dust puffs along the ground while rolling or sprinting
-      if (this.player.isRolling() && Math.random() < 0.65) {
-        this.vfx.spawnSparkBurst(this.player.x, this.player.y + 2, 2, '#7d7365');
-      } else if (wasRolling && !this.player.isRolling()) {
-        this.vfx.spawnSparkBurst(this.player.x, this.player.y + 2, 7, '#8d8373');
-      } else if (this.player.animState === 'walk' && Math.random() < 0.18) {
-        this.vfx.spawnSparkBurst(this.player.x, this.player.y + 2, 1, '#6f675b');
-      }
 
       // Actions
       if (this.input.wasPressed('KeyE')) this.performInteract();
@@ -893,7 +831,7 @@ class BerserkSafeZoneGame {
     }
 
     for (const npc of this.npcs) {
-      npc.update(dt, this.time, this.player.x, this.player.y, this.player.puckFollowing, this.vfx);
+      npc.update(dt, this.time, this.player.x, this.player.y, this.player.puckFollowing);
     }
 
     this.interactables.update(dt, this.player.x, this.player.y, (drop) => {

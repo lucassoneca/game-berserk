@@ -61,90 +61,9 @@ export interface FloatingText {
 }
 
 export class ParticleVFXSystem {
-  particles: Particle[] = [];
   effects: SpriteEffect[] = [];
   projectiles: Projectile[] = [];
   texts: FloatingText[] = [];
-
-  private emberAcc = 0;
-
-  spawnEmber(x: number, y: number, color = '#ff8a34'): void {
-    this.particles.push({
-      x: x + (Math.random() - 0.5) * 32,
-      y: y + (Math.random() - 0.5) * 14,
-      z: 6 + Math.random() * 14,
-      vx: (Math.random() - 0.5) * 20,
-      vy: -8 - Math.random() * 12,
-      vz: 34 + Math.random() * 44,
-      size: 2 + Math.random() * 2.5,
-      color,
-      alpha: 0.95,
-      life: 0,
-      maxLife: 1.0 + Math.random() * 0.9,
-      gravity: -4,
-      glow: true,
-    });
-  }
-
-  spawnSparkBurst(x: number, y: number, count = 14, color = '#ffb85c'): void {
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 65 + Math.random() * 150;
-      this.particles.push({
-        x,
-        y,
-        z: 18 + Math.random() * 24,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd * 0.55,
-        vz: 70 + Math.random() * 120,
-        size: 2 + Math.random() * 2.4,
-        color,
-        alpha: 1,
-        life: 0,
-        maxLife: 0.35 + Math.random() * 0.3,
-        gravity: 340,
-        glow: true,
-      });
-    }
-  }
-
-  spawnCannonSmoke(x: number, y: number, vx = 0, vy = 0, isBlackfire = false): void {
-    this.particles.push({
-      x: x + (Math.random() - 0.5) * 10,
-      y: y + (Math.random() - 0.5) * 8,
-      z: 22 + Math.random() * 8,
-      vx: vx + (Math.random() - 0.5) * 28,
-      vy: vy + (Math.random() - 0.5) * 18,
-      vz: 14 + Math.random() * 20,
-      size: 5 + Math.random() * 5,
-      color: isBlackfire ? '#2c1830' : '#4a4e54',
-      alpha: 0.65,
-      life: 0,
-      maxLife: 0.38 + Math.random() * 0.25,
-      gravity: -8,
-      glow: false,
-    });
-  }
-
-  spawnElfDust(x: number, y: number, count = 4): void {
-    for (let i = 0; i < count; i++) {
-      this.particles.push({
-        x: x + (Math.random() - 0.5) * 28,
-        y: y + (Math.random() - 0.5) * 14,
-        z: 36 + Math.random() * 28,
-        vx: (Math.random() - 0.5) * 26,
-        vy: (Math.random() - 0.5) * 18,
-        vz: 14 + Math.random() * 24,
-        size: 2.2 + Math.random() * 2.2,
-        color: Math.random() > 0.35 ? '#7ce8ff' : '#d6fbff',
-        alpha: 0.95,
-        life: 0,
-        maxLife: 0.65 + Math.random() * 0.5,
-        gravity: -6,
-        glow: true,
-      });
-    }
-  }
 
   spawnSpriteEffect(opts: Omit<SpriteEffect, 'age'>): void {
     this.effects.push({ ...opts, age: 0 });
@@ -172,25 +91,6 @@ export class ParticleVFXSystem {
   }
 
   update(dt: number): void {
-    // Continuous warm forge hearth embers
-    this.emberAcc += dt;
-    if (this.emberAcc >= 0.09) {
-      this.emberAcc = 0;
-      this.spawnEmber(776, 738, Math.random() > 0.3 ? '#ff7c2b' : '#ffd166');
-      if (Math.random() < 0.45) {
-        this.spawnEmber(980, 755, '#ffa640');
-      }
-    }
-
-    for (const p of this.particles) {
-      p.life += dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z = Math.max(0, p.z + p.vz * dt);
-      p.vz -= p.gravity * dt;
-    }
-    this.particles = this.particles.filter((p) => p.life < p.maxLife);
-
     for (const e of this.effects) {
       e.age += dt;
     }
@@ -277,21 +177,6 @@ export class ParticleVFXSystem {
       }
       ctx.restore();
     }
-
-    // Render particles
-    ctx.save();
-    for (const p of this.particles) {
-      const t = p.life / p.maxLife;
-      const a = p.alpha * (1 - t);
-      if (a <= 0.01) continue;
-      ctx.globalCompositeOperation = p.glow ? 'lighter' : 'source-over';
-      ctx.globalAlpha = a;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y - p.z, p.size * (1 - t * 0.35), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
   }
 
   renderFloatingTexts(ctx: CanvasRenderingContext2D, assets: AssetManager): void {

@@ -1,6 +1,5 @@
 import { NPCS, NpcDef, NpcId } from '../data/npcs';
 import { AssetManager } from '../engine/AssetManager';
-import { ParticleVFXSystem } from './ParticleVFX';
 
 export class PassiveNpcEntity {
   readonly def: NpcDef;
@@ -10,8 +9,6 @@ export class PassiveNpcEntity {
   private barkText = '';
   private barkTimer = 0;
   private barkCooldown = 2 + Math.random() * 4;
-  private anvilSparkTimer = 1.4;
-  private elfSparkTimer = 0.2;
 
   constructor(def: NpcDef) {
     this.def = def;
@@ -29,8 +26,7 @@ export class PassiveNpcEntity {
     time: number,
     playerX: number,
     playerY: number,
-    puckFollowing: boolean,
-    vfx: ParticleVFXSystem
+    puckFollowing: boolean
   ): void {
     const dist = Math.hypot(playerX - this.x, playerY - this.y);
 
@@ -43,24 +39,9 @@ export class PassiveNpcEntity {
       this.x += dx * followRate;
       this.y += (targetY - this.y) * followRate;
       if (Math.abs(dx) > 1.5) this.facingLeft = dx < 0;
-
-      this.elfSparkTimer -= dt;
-      if (this.elfSparkTimer <= 0) {
-        this.elfSparkTimer = 0.24;
-        vfx.spawnElfDust(this.x, this.y, 1);
-      }
     } else if (dist < 220) {
       // Stationary NPCs turn naturally to face Guts when he walks near
       this.facingLeft = playerX < this.x;
-    }
-
-    // Godo occasionally generates hot anvil sparks next to his forge anvil
-    if (this.def.id === 'godo') {
-      this.anvilSparkTimer -= dt;
-      if (this.anvilSparkTimer <= 0) {
-        this.anvilSparkTimer = 2.6 + Math.random() * 2.2;
-        vfx.spawnSparkBurst(this.x - 42, this.y - 88, 6, '#ff9d3b');
-      }
     }
 
     // Ambient speech bubbles when player approaches
