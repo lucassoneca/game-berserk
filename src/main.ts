@@ -1107,7 +1107,10 @@ class BerserkSafeZoneGame {
     const rageRatio = this.player.isBeastUnleashed()
       ? Math.min(1.25, baseRageRatio * 1.25)
       : baseRageRatio;
-    this.lighting.renderScreenAtmosphere(ctx, this.camera, rageRatio);
+    const sanityRatio = this.player.getSanityRatio();
+    // Smoothly transition colder/darker as Guts crosses east of the stone bridge toward Midland
+    const hostileRatio = Math.max(0, Math.min(1, (this.player.x - 2080) / 360));
+    this.lighting.renderScreenAtmosphere(ctx, this.camera, rageRatio, sanityRatio, hostileRatio);
 
     if (this.started) {
       const zone = this.map.getActiveZone(this.player.x, this.player.y);
